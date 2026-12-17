@@ -1,0 +1,20 @@
+{
+  "name": "moomin-pet",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Muumin Spine desktop pet",
+  "main": "js/main.js",
+  "config": {
+    "electron_mirror": "https://npmmirror.com/mirrors/electron/"
+  },
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@esotericsoftware/spine-core": "4.3.14",
+    "@esotericsoftware/spine-webgl": "4.3.14"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}

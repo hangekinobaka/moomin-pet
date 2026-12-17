@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+verify.png
+size-check.png
+drag-test.ps1
