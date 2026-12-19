@@ -197,10 +197,12 @@ skeleton.scaleY = 1;
 
 ## 8. 动画规则
 
-- track 0：`idle` / `walk` / 问候序列
+- track 0：`idle` / `start-walk` / `walk` / 问候序列
   - 默认 `idle`
-  - 拖拽时 `walk`
-  - 松手回 `idle`
+  - 开始走路：`start-walk` 播满 → 循环 `walk`
+  - 停止走路：倒放 `start-walk` 播满 → `idle`
+  - 起步/收步统一走 `playWalkStart()` / `playWalkStop()`，自动散步和拖拽共用
+  - `addAnimation` 必须显式传 `startWalkDuration` 并用 `setMixDuration(mix, delay)` 固定 delay，否则默认 mix 会吃掉 delay，导致 `start-walk` 只播一小段
   - 单击（未拖拽）随机触发：
     - `hop`：小跳 + 眨眼（渲染层临时位移，不是 Spine 动画）
     - 其余 70%：问候序列
@@ -215,7 +217,9 @@ skeleton.scaleY = 1;
   - `config.json` 在启动时读取；修改后需要用托盘“重新加载”或重启生效。
   - 配置错误/缺字段时由 `js/main.js` 的 `DEFAULT_CONFIG` 回退，不要让渲染进程崩溃。
 - 平时自动散步：
-  - 空闲 4–9 秒后随机播放 `walk` 1.2–2.8 秒，然后回 `idle`
+  - **第一次自动散步固定朝左**（`firstAutoWalkDone` 保证），之后每次才随机方向；这是用户明确要求，不要改成随机
+  - 空闲 4–9 秒后先播 `start-walk`，再随机播放 `walk` 1.2–2.8 秒，停止时倒放 `start-walk` 再回 `idle`
+  - `start-walk` 播放期间窗口不动；进入 `walk` 后才开始移动
   - **窗口会真的移动**：渲染层每帧按真实 `delta` 累计位移，达到 `AUTO_MOVE_MIN_STEP = 0.5px` 就通过 `pet:move` 请求主进程 `setBounds`
   - 速度来自 `config.walkSpeed`（默认 34 px/s）；实测约 58 次/秒、每次约 0.75px，避免旧的 20Hz 大步卡顿
   - 主进程把窗口限制在 `workArea` 内，碰到左右边缘发 `pet:edge`，渲染层掉头并更新 `facingRight`

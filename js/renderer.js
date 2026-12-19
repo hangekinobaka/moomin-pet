@@ -23,11 +23,15 @@ let blinkIn = 3;
 let facingRight = false;
 let autoWalkActive = false;
 let autoWalkDirection = 1;
+let firstAutoWalkDone = false;
 let autoWalkRemaining = 0;
+let walkStartRemaining = 0;
+let startWalkDuration = 0.333;
 let autoMovePending = 0;
 let nextAutoWalk = 5;
 let boundsCenterX = 0;
 const GREET_MIX = 0.12;
+const WALK_TRANSITION_MIX = 0.12;
 const HOP_DURATION = 0.46;
 const AUTO_WALK_IDLE_MIN = 4;
 const AUTO_WALK_IDLE_MAX = 9;
@@ -84,6 +88,25 @@ function fitCamera(app) {
   camera.update();
 }
 
+// 起步：先播一次 start-walk，再接循环 walk。
+// Start: play start-walk once, then queue looping walk.
+function playWalkStart() {
+  const start = state.setAnimation(0, 'start-walk', false);
+  start.setMixDuration(WALK_TRANSITION_MIX);
+  const walk = state.addAnimation(0, 'walk', true, startWalkDuration);
+  walk.setMixDuration(0, startWalkDuration);
+}
+
+// 收步：倒放 start-walk，再接 idle。
+// Stop: play start-walk backwards, then queue idle.
+function playWalkStop() {
+  const stop = state.setAnimation(0, 'start-walk', false);
+  stop.reverse = true;
+  stop.setMixDuration(WALK_TRANSITION_MIX);
+  const idle = state.addAnimation(0, 'idle', true, startWalkDuration);
+  idle.setMixDuration(WALK_TRANSITION_MIX, startWalkDuration);
+}
+
 function scheduleAutoWalk() {
   nextAutoWalk = AUTO_WALK_IDLE_MIN + Math.random() * (AUTO_WALK_IDLE_MAX - AUTO_WALK_IDLE_MIN);
 }
@@ -91,17 +114,24 @@ function scheduleAutoWalk() {
 function cancelAutoWalk() {
   autoWalkActive = false;
   autoWalkRemaining = 0;
+  walkStartRemaining = 0;
   autoMovePending = 0;
 }
 
 function startAutoWalk() {
   if (!state || walking || greeting || hopRemaining > 0) return;
-  autoWalkDirection = Math.random() < 0.5 ? 1 : -1;
+  if (!firstAutoWalkDone) {
+    autoWalkDirection = -1;
+    firstAutoWalkDone = true;
+  } else {
+    autoWalkDirection = Math.random() < 0.5 ? 1 : -1;
+  }
   facingRight = autoWalkDirection > 0;
   autoWalkActive = true;
   autoMovePending = 0;
   autoWalkRemaining = AUTO_WALK_DURATION_MIN + Math.random() * (AUTO_WALK_DURATION_MAX - AUTO_WALK_DURATION_MIN);
-  state.setAnimation(0, 'walk', true);
+  walkStartRemaining = startWalkDuration;
+  playWalkStart();
 }
 
 function stopAutoWalk() {
@@ -109,7 +139,7 @@ function stopAutoWalk() {
   if (autoMovePending) window.petBridge.move(autoMovePending);
   cancelAutoWalk();
   scheduleAutoWalk();
-  state.setAnimation(0, 'idle', true);
+  playWalkStop();
 }
 
 function setWalking(enabled) {
@@ -122,7 +152,8 @@ function setWalking(enabled) {
   } else {
     scheduleAutoWalk();
   }
-  state.setAnimation(0, enabled ? 'walk' : 'idle', true);
+  if (enabled) playWalkStart();
+  else playWalkStop();
 }
 
 // 单击问候序列：转身到正面 → hi → 倒放转身回到左侧 → idle。
@@ -209,6 +240,8 @@ const app = {
       const loader = new spine.AtlasAttachmentLoader(atlas);
       const skeletonJson = new spine.SkeletonJson(loader);
       const skeletonData = skeletonJson.readSkeletonData(json);
+      const startWalk = skeletonData.findAnimation('start-walk');
+      startWalkDuration = startWalk ? startWalk.duration : 0.333;
 
       skeleton = new spine.Skeleton(skeletonData);
       const stateData = new spine.AnimationStateData(skeletonData);
@@ -257,15 +290,21 @@ const app = {
     // Idle wandering; never interrupt dragging, greeting, or hopping.
     if (!walking && !greeting && hopRemaining <= 0) {
       if (autoWalkActive) {
-        autoWalkRemaining -= delta;
-        // 每帧按真实时间累计位移，达到 0.5px 才移动，兼顾平滑和避免无效刷新。
-        // Accumulate per frame and move once we reach 0.5px, balancing smoothness and redundant updates.
-        autoMovePending += autoWalkDirection * config.walkSpeed * delta;
-        if (Math.abs(autoMovePending) >= AUTO_MOVE_MIN_STEP) {
-          window.petBridge.move(autoMovePending);
-          autoMovePending = 0;
+        // 等 start-walk 播完再真正移动窗口。
+        // Wait for start-walk before moving the window.
+        if (walkStartRemaining > 0) {
+          walkStartRemaining = Math.max(0, walkStartRemaining - delta);
+        } else {
+          autoWalkRemaining -= delta;
+          // 每帧按真实时间累计位移，达到 0.5px 才移动，兼顾平滑和避免无效刷新。
+          // Accumulate per frame and move once we reach 0.5px, balancing smoothness and redundant updates.
+          autoMovePending += autoWalkDirection * config.walkSpeed * delta;
+          if (Math.abs(autoMovePending) >= AUTO_MOVE_MIN_STEP) {
+            window.petBridge.move(autoMovePending);
+            autoMovePending = 0;
+          }
+          if (autoWalkRemaining <= 0) stopAutoWalk();
         }
-        if (autoWalkRemaining <= 0) stopAutoWalk();
       } else {
         nextAutoWalk -= delta;
         if (nextAutoWalk <= 0) startAutoWalk();
