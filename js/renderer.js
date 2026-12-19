@@ -1,5 +1,12 @@
 import * as spine from '../node_modules/@esotericsoftware/spine-webgl/dist/esm/spine-webgl.mjs';
 
+// 配置由主进程读取并校验，渲染进程只消费结果。
+// Config is read and validated in the main process; renderer only consumes it.
+const config = await window.petBridge.getConfig().catch(() => ({
+  walkSpeed: 34,
+  clickReactionWeights: { hop: 3, greet: 7 },
+}));
+
 const canvas = document.getElementById('pet-canvas');
 const errorBox = document.getElementById('error');
 const assetPrefix = new URL('./assets/spine_moomin/', window.location.href).href;
@@ -11,8 +18,22 @@ let tightBounds = null;
 let pendingInitialFit = true;
 let walking = false;
 let greeting = false;
+let hopRemaining = 0;
 let blinkIn = 3;
+let facingRight = false;
+let autoWalkActive = false;
+let autoWalkDirection = 1;
+let autoWalkRemaining = 0;
+let autoMovePending = 0;
+let nextAutoWalk = 5;
+let boundsCenterX = 0;
 const GREET_MIX = 0.12;
+const HOP_DURATION = 0.46;
+const AUTO_WALK_IDLE_MIN = 4;
+const AUTO_WALK_IDLE_MAX = 9;
+const AUTO_WALK_DURATION_MIN = 1.2;
+const AUTO_WALK_DURATION_MAX = 2.8;
+const AUTO_MOVE_MIN_STEP = 0.5;
 const TARGET_HEIGHT = 520;
 const MAX_WIDTH = 340;
 
@@ -63,10 +84,44 @@ function fitCamera(app) {
   camera.update();
 }
 
+function scheduleAutoWalk() {
+  nextAutoWalk = AUTO_WALK_IDLE_MIN + Math.random() * (AUTO_WALK_IDLE_MAX - AUTO_WALK_IDLE_MIN);
+}
+
+function cancelAutoWalk() {
+  autoWalkActive = false;
+  autoWalkRemaining = 0;
+  autoMovePending = 0;
+}
+
+function startAutoWalk() {
+  if (!state || walking || greeting || hopRemaining > 0) return;
+  autoWalkDirection = Math.random() < 0.5 ? 1 : -1;
+  facingRight = autoWalkDirection > 0;
+  autoWalkActive = true;
+  autoMovePending = 0;
+  autoWalkRemaining = AUTO_WALK_DURATION_MIN + Math.random() * (AUTO_WALK_DURATION_MAX - AUTO_WALK_DURATION_MIN);
+  state.setAnimation(0, 'walk', true);
+}
+
+function stopAutoWalk() {
+  if (!autoWalkActive) return;
+  if (autoMovePending) window.petBridge.move(autoMovePending);
+  cancelAutoWalk();
+  scheduleAutoWalk();
+  state.setAnimation(0, 'idle', true);
+}
+
 function setWalking(enabled) {
   if (!state || walking === enabled) return;
   walking = enabled;
-  if (enabled) greeting = false;
+  if (enabled) {
+    greeting = false;
+    hopRemaining = 0;
+    cancelAutoWalk();
+  } else {
+    scheduleAutoWalk();
+  }
   state.setAnimation(0, enabled ? 'walk' : 'idle', true);
 }
 
@@ -75,6 +130,9 @@ function setWalking(enabled) {
 function greet() {
   if (!state || greeting) return;
   greeting = true;
+  hopRemaining = 0;
+  cancelAutoWalk();
+  scheduleAutoWalk();
 
   // 眨眼在 track 1 叠加，和面部动画一起会扭曲五官；问候期间清空并暂停它。
   // Blink on track 1 would overlay eye transforms and warp the face, so clear and pause it.
@@ -102,6 +160,41 @@ function greet() {
   idle.setMixDuration(GREET_MIX);
 }
 
+// 小跳是渲染层的临时位移，不是 Spine 动画。
+// Hop is a temporary render-level offset, not a Spine animation.
+function hop() {
+  if (!state) return;
+  hopRemaining = HOP_DURATION;
+  cancelAutoWalk();
+  scheduleAutoWalk();
+  state.setAnimation(1, 'blink', false);
+  blinkIn = 4;
+}
+
+// 按权重挑选点击反应；以后新增反应时，在 config.json 加权重并在这里加分支即可。
+// Pick a click reaction by weight; add new keys in config.json and a branch here.
+function pickClickReaction() {
+  const weights = config.clickReactionWeights || {};
+  const entries = ['hop', 'greet']
+    .map((name) => [name, Number(weights[name]) || 0])
+    .filter(([, weight]) => weight > 0);
+  if (!entries.length) return 'greet';
+
+  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+  let roll = Math.random() * total;
+  for (const [name, weight] of entries) {
+    roll -= weight;
+    if (roll <= 0) return name;
+  }
+  return entries[entries.length - 1][0];
+}
+
+function playClickReaction() {
+  if (!state || greeting || hopRemaining > 0) return;
+  if (pickClickReaction() === 'hop') hop();
+  else greet();
+}
+
 const app = {
   loadAssets(spineCanvas) {
     spineCanvas.assetManager.loadTextureAtlas('moomin.atlas');
@@ -125,6 +218,8 @@ const app = {
       state.apply(skeleton);
       skeleton.updateWorldTransform(spine.Physics.none);
       tightBounds = computeTightBounds(skeleton);
+      boundsCenterX = tightBounds.x + tightBounds.width / 2;
+      scheduleAutoWalk();
 
       const scale = Math.min(TARGET_HEIGHT / tightBounds.height, MAX_WIDTH / tightBounds.width);
       const margin = 6;
@@ -150,13 +245,43 @@ const app = {
       }
     }
 
-    // Spine 更新顺序：推进状态 -> 推进骨骼时间 -> 应用姿势 -> 锁定缩放 -> 计算世界变换。
-    // Spine order: state -> skeleton time -> apply pose -> lock scale -> world transforms.
+    if (hopRemaining > 0) {
+      hopRemaining = Math.max(0, hopRemaining - delta);
+      const progress = 1 - hopRemaining / HOP_DURATION;
+      skeleton.y = Math.sin(progress * Math.PI) * 26;
+    } else {
+      skeleton.y = 0;
+    }
+
+    // 平时随机短时间走动；拖拽、问候、小跳期间不打扰。
+    // Idle wandering; never interrupt dragging, greeting, or hopping.
+    if (!walking && !greeting && hopRemaining <= 0) {
+      if (autoWalkActive) {
+        autoWalkRemaining -= delta;
+        // 每帧按真实时间累计位移，达到 0.5px 才移动，兼顾平滑和避免无效刷新。
+        // Accumulate per frame and move once we reach 0.5px, balancing smoothness and redundant updates.
+        autoMovePending += autoWalkDirection * config.walkSpeed * delta;
+        if (Math.abs(autoMovePending) >= AUTO_MOVE_MIN_STEP) {
+          window.petBridge.move(autoMovePending);
+          autoMovePending = 0;
+        }
+        if (autoWalkRemaining <= 0) stopAutoWalk();
+      } else {
+        nextAutoWalk -= delta;
+        if (nextAutoWalk <= 0) startAutoWalk();
+      }
+    }
+
+    // Spine 更新顺序：推进状态 -> 推进骨骼时间 -> 应用姿势 -> 设置朝向 -> 计算世界变换。
+    // Spine order: state -> skeleton time -> apply pose -> set facing -> world transforms.
     state.update(delta);
     skeleton.update(delta);
     state.apply(skeleton);
-    skeleton.scaleX = 1;
+    // 向右走用整体镜像；补偿 x 位移，让镜像后仍居中。
+    // Mirror for right-facing and compensate x so the character stays centered.
+    skeleton.scaleX = facingRight ? -1 : 1;
     skeleton.scaleY = 1;
+    skeleton.x = facingRight ? boundsCenterX * 2 : 0;
     skeleton.updateWorldTransform(spine.Physics.update);
   },
 
@@ -177,6 +302,19 @@ new spine.SpineCanvas(canvas, {
   app,
   pathPrefix: assetPrefix,
   webglConfig: { alpha: true, antialias: true },
+});
+
+// 到达屏幕边缘时掉头，并保持新的朝向。
+// Turn around at the screen edge and keep the new facing direction.
+window.petBridge.onEdge((edge) => {
+  if (!autoWalkActive) return;
+  if (edge === 'left') {
+    autoWalkDirection = 1;
+    facingRight = true;
+  } else if (edge === 'right') {
+    autoWalkDirection = -1;
+    facingRight = false;
+  }
 });
 
 window.addEventListener('resize', () => {
@@ -236,7 +374,7 @@ function endDrag() {
   dragging = false;
   flushDrag();
   setWalking(false);
-  if (!moved) greet();
+  if (!moved) playClickReaction();
 }
 
 canvas.addEventListener('pointerup', (event) => {

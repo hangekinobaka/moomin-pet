@@ -28,6 +28,44 @@ const MIME_TYPES = {
   '.png': 'image/png',
 };
 
+// 默认配置集中在这里；config.json 里未提供的字段自动回退。
+// Defaults live here; missing config.json fields fall back automatically.
+const DEFAULT_CONFIG = {
+  walkSpeed: 34,
+  clickReactionWeights: { hop: 3, greet: 7 },
+};
+
+function loadConfig() {
+  const config = { ...DEFAULT_CONFIG, clickReactionWeights: { ...DEFAULT_CONFIG.clickReactionWeights } };
+  const configPath = path.join(APP_ROOT, 'config.json');
+  try {
+    if (!fs.existsSync(configPath)) return config;
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    if (!raw || typeof raw !== 'object') return config;
+
+    Object.assign(config, raw);
+
+    if (Number.isFinite(raw.walkSpeed) && raw.walkSpeed > 0) {
+      config.walkSpeed = raw.walkSpeed;
+    } else {
+      config.walkSpeed = DEFAULT_CONFIG.walkSpeed;
+    }
+
+    if (raw.clickReactionWeights && typeof raw.clickReactionWeights === 'object') {
+      const weights = {};
+      for (const [name, value] of Object.entries(raw.clickReactionWeights)) {
+        if (Number.isFinite(value) && value > 0) weights[name] = value;
+      }
+      if (Object.keys(weights).length) config.clickReactionWeights = weights;
+      else config.clickReactionWeights = { ...DEFAULT_CONFIG.clickReactionWeights };
+    }
+    return config;
+  } catch (error) {
+    console.warn('[config] failed to load config.json, using defaults:', error.message);
+    return config;
+  }
+}
+
 function safeResolve(url) {
   const parsed = new URL(url);
   const pathname = decodeURIComponent(parsed.pathname || '/');
@@ -194,6 +232,8 @@ app.on('will-quit', () => {
   if (tray && !tray.isDestroyed()) tray.destroy();
 });
 
+ipcMain.handle('pet:get-config', () => loadConfig());
+
 ipcMain.on('pet:drag', (_event, dx, dy) => {
   if (!win || win.isDestroyed() || clickThrough) return;
   const [x, y] = win.getPosition();
@@ -203,6 +243,29 @@ ipcMain.on('pet:drag', (_event, dx, dy) => {
   // 用 setBounds 在移动时同时固定尺寸；高 DPI 下单独 setPosition 每次可能让窗口增大 1-2px。
   // Pin size while moving; setPosition alone can grow the window by 1-2px per call on scaled screens.
   win.setBounds({ x: nextX, y: nextY, width: windowWidth, height: windowHeight });
+});
+
+// 自动散步用独立 IPC：即使鼠标穿透也仍然移动，并限制在工作区内。
+// Auto-walk uses its own IPC: it still moves with click-through on and stays inside the work area.
+ipcMain.on('pet:move', (_event, dx) => {
+  if (!win || win.isDestroyed()) return;
+  const [x, y] = win.getPosition();
+  const area = screen.getPrimaryDisplay().workArea;
+  const minX = area.x;
+  const maxX = area.x + area.width - windowWidth;
+  let nextX = Math.round(x + dx);
+  let edge = 'none';
+  if (nextX <= minX) {
+    nextX = minX;
+    edge = 'left';
+  } else if (nextX >= maxX) {
+    nextX = maxX;
+    edge = 'right';
+  }
+  if (nextX !== x) {
+    win.setBounds({ x: nextX, y, width: windowWidth, height: windowHeight });
+  }
+  if (edge !== 'none') win.webContents.send('pet:edge', edge);
 });
 
 ipcMain.on('pet:resize', (_event, width, height) => {

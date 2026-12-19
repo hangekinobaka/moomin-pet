@@ -4,7 +4,7 @@
 
 A Windows desktop pet built from the provided Spine 4.3 skeleton, rendered in a transparent, always-on-top Electron window.
 
-Run `npm install` then `npm start`. Drag to move, left-click to play a greeting sequence, right-click for the menu. The system-tray icon opens the same controls, including hide/show and quit. `Ctrl+Alt+M` toggles click-through and `Ctrl+Alt+H` hides or shows the pet. The Spine-exported `moomin.atlas` is used as-is. See `SPINE_RUNTIME_LICENSE.txt` for Spine Runtime licensing.
+Run `npm install` then `npm start`. The pet occasionally walks left or right, actually moving the window and turning around at screen edges while keeping its facing direction. Drag to move, left-click to randomly hop or play a greeting sequence, right-click for the menu. The system-tray icon opens the same controls, including hide/show and quit. `Ctrl+Alt+M` toggles click-through and `Ctrl+Alt+H` hides or shows the pet. Tune `walkSpeed` and `clickReactionWeights` in `config.json`; reload or restart to apply. The Spine-exported `moomin.atlas` is used as-is. See `SPINE_RUNTIME_LICENSE.txt` for Spine Runtime licensing.
 
 用提供的 Spine 4.3 小人和动画制作的 Windows 桌面宠物。透明无边框窗口，默认在屏幕右下角。
 
@@ -22,10 +22,20 @@ npm start
 node node_modules/electron/install.js
 ```
 
+## 配置
+
+项目根目录的 `config.json` 可以调整：
+
+- `walkSpeed`：自动散步时窗口移动速度，单位像素/秒
+- `clickReactionWeights`：点击反应权重，数值越大越常出现；比例会自动归一化
+
+当前点击反应有 `hop`（小跳眨眼）和 `greet`（问候序列），默认权重为 `hop: 3`、`greet: 7`。修改配置后用托盘菜单的“重新加载”，或重启应用即可生效。
+
 ## 操作
 
+- 平时：每隔几秒会随机向左或向右走一小段，窗口会真的移动，碰到屏幕边缘会掉头，停下后保持当前朝向
 - 按住 Left 拖动：移动 Moomin，拖动时播放 `walk`
-- 单击：播放问候序列（转身到正面 → `hi` → 倒放转身回到左侧 → `idle`）
+- 单击：随机播放小跳眨眼，或问候序列（转身到正面 → `hi` → 倒放转身回到左侧 → `idle`）
 - 右键：菜单（置顶 / 鼠标穿透 / 回到右下角 / 重新加载 / 退出）
 - 右下角状态栏托盘图标：左键或右键都能打开控制菜单（显示/隐藏、置顶、穿透、复位、重载、退出）
 - `Ctrl+Alt+M`：切换鼠标穿透（穿透后鼠标点击会落到下面的窗口）
@@ -33,7 +43,7 @@ node node_modules/electron/install.js
 
 ## 动画
 
-使用骨骼 JSON 里的 `idle`、`walk`、`blink`、`turn-left-to-front`、`hi`。单击会依次播放 `turn-left-to-front`、`hi`、倒放的 `turn-left-to-front`，最后回到 `idle`。倒放使用 Spine 4.3 的 `TrackEntry.reverse`，不需要额外生成反向动画。`hello` 动画在导出文件里是空的，所以没有直接使用。
+使用骨骼 JSON 里的 `idle`、`walk`、`blink`、`turn-left-to-front`、`hi`。平时会随机左右走动，窗口会真的移动并在屏幕边缘掉头；向右朝向用整体镜像实现，停下后保持朝向。单击会随机小跳眨眼，或依次播放 `turn-left-to-front`、`hi`、倒放的 `turn-left-to-front`，最后回到 `idle`。倒放使用 Spine 4.3 的 `TrackEntry.reverse`，不需要额外生成反向动画。`hello` 动画在导出文件里是空的，所以没有直接使用。
 
 ## 资源说明
 

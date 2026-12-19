@@ -44,6 +44,7 @@ assets/
     moomin.atlas      Spine 官方 atlas
     moomin.png        Spine 官方 atlas 对应贴图
   tray.png            右下角托盘图标
+config.json           用户可调参数（走路速度、点击动画权重等）
 package.json          依赖、启动脚本、Electron 镜像配置
 README.md             用户使用说明
 SPINE_RUNTIME_LICENSE.txt  Spine Runtime 许可证
@@ -65,7 +66,8 @@ AGENTS.md             本文件，开发前必读
 - 注册 `pet://` 协议并用本地文件响应请求（注意 MIME map）
 - 创建 `BrowserWindow`
 - 管理权限菜单、托盘菜单、全局快捷键
-- 处理 `pet:drag`、`pet:resize`、`pet:menu` IPC
+- 处理 `pet:get-config`、`pet:drag`、`pet:move`、`pet:resize`、`pet:menu` IPC，并通过 `pet:edge` 通知渲染层到边掉头
+- `loadConfig()` 在 `js/main.js` 读取根目录 `config.json` 并校验/回退默认值
 
 窗口关键配置：
 
@@ -199,11 +201,28 @@ skeleton.scaleY = 1;
   - 默认 `idle`
   - 拖拽时 `walk`
   - 松手回 `idle`
-  - 单击（未拖拽）触发问候序列：
-    1. `turn-left-to-front`
-    2. `hi`
-    3. `turn-left-to-front` 倒放
-    4. `idle`
+  - 单击（未拖拽）随机触发：
+    - `hop`：小跳 + 眨眼（渲染层临时位移，不是 Spine 动画）
+    - 其余 70%：问候序列
+      1. `turn-left-to-front`
+      2. `hi`
+      3. `turn-left-to-front` 倒放
+      4. `idle`
+  - 点击比例在 `config.json` 的 `clickReactionWeights` 里配置，使用权重而非概率，自动归一化。
+  - 当前只有 `hop` 和 `greet` 两个点击反应；新增反应要同时加权重项和 `pickClickReaction()` 分支。
+- 用户可调参数：
+  - `walkSpeed`：自动散步速度（像素/秒），由 `config.walkSpeed` 读取，不再有硬编码常量。
+  - `config.json` 在启动时读取；修改后需要用托盘“重新加载”或重启生效。
+  - 配置错误/缺字段时由 `js/main.js` 的 `DEFAULT_CONFIG` 回退，不要让渲染进程崩溃。
+- 平时自动散步：
+  - 空闲 4–9 秒后随机播放 `walk` 1.2–2.8 秒，然后回 `idle`
+  - **窗口会真的移动**：渲染层每帧按真实 `delta` 累计位移，达到 `AUTO_MOVE_MIN_STEP = 0.5px` 就通过 `pet:move` 请求主进程 `setBounds`
+  - 速度来自 `config.walkSpeed`（默认 34 px/s）；实测约 58 次/秒、每次约 0.75px，避免旧的 20Hz 大步卡顿
+  - 主进程把窗口限制在 `workArea` 内，碰到左右边缘发 `pet:edge`，渲染层掉头并更新 `facingRight`
+  - 停下后保持当前朝向，不强制回左
+  - 拖拽、问候、小跳期间不启动自动散步；这些交互会取消当前自动散步并重新计时
+  - 自动散步用 `pet:move` 而不是 `pet:drag`，这样鼠标穿透时仍能移动
+  - 相关常量/配置：`AUTO_WALK_IDLE_MIN/MAX`、`AUTO_WALK_DURATION_MIN/MAX`、`config.walkSpeed`、`AUTO_MOVE_MIN_STEP`
 - track 1：`blink`
   - 定时器每 3–7 秒播放
   - 问候序列开始时用 `setEmptyAnimation(1, 0)` 清空，并在 `greeting` 期间暂停计时；否则 blink 的眼睛缩放/位移会叠到 `turn`/`hi` 的五官上，导致脸歪。
@@ -218,8 +237,9 @@ skeleton.scaleY = 1;
 state.update(delta);
 skeleton.update(delta);
 state.apply(skeleton);
-skeleton.scaleX = 1;
+skeleton.scaleX = facingRight ? -1 : 1;
 skeleton.scaleY = 1;
+skeleton.x = facingRight ? boundsCenterX * 2 : 0;
 skeleton.updateWorldTransform(spine.Physics.update);
 ```
 
