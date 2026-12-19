@@ -10,9 +10,9 @@ let spineCanvasInstance = null;
 let tightBounds = null;
 let pendingInitialFit = true;
 let walking = false;
-let hopRemaining = 0;
+let greeting = false;
 let blinkIn = 3;
-const HOP_DURATION = 0.46;
+const GREET_MIX = 0.12;
 const TARGET_HEIGHT = 520;
 const MAX_WIDTH = 340;
 
@@ -66,13 +66,40 @@ function fitCamera(app) {
 function setWalking(enabled) {
   if (!state || walking === enabled) return;
   walking = enabled;
+  if (enabled) greeting = false;
   state.setAnimation(0, enabled ? 'walk' : 'idle', true);
 }
 
-function hop() {
-  hopRemaining = HOP_DURATION;
-  if (state) state.setAnimation(1, 'blink', false);
-  blinkIn = 4;
+// 单击问候序列：转身到正面 → hi → 倒放转身回到左侧 → idle。
+// Click greeting: turn to front → hi → play the turn backwards → idle.
+function greet() {
+  if (!state || greeting) return;
+  greeting = true;
+
+  // 眨眼在 track 1 叠加，和面部动画一起会扭曲五官；问候期间清空并暂停它。
+  // Blink on track 1 would overlay eye transforms and warp the face, so clear and pause it.
+  state.setEmptyAnimation(1, 0);
+  blinkIn = 3;
+
+  const turn = state.setAnimation(0, 'turn-left-to-front', false);
+  turn.setMixDuration(GREET_MIX);
+
+  const hi = state.addAnimation(0, 'hi', false, 0);
+  hi.setMixDuration(GREET_MIX);
+
+  // 4.3 Runtime 的 TrackEntry.reverse 可以原生倒放动画，不需要反向生成关键帧。
+  // TrackEntry.reverse in Spine 4.3 plays the animation backwards without generating reversed keys.
+  const turnBack = state.addAnimation(0, 'turn-left-to-front', false, 0);
+  turnBack.reverse = true;
+  turnBack.setMixDuration(GREET_MIX);
+  // 队列中的短动画可能不触发 complete，这里用 end 清理问候状态。
+  // Queued short entries may not fire complete; use end to reset the greeting state.
+  turnBack.listener = {
+    end: () => { greeting = false; },
+  };
+
+  const idle = state.addAnimation(0, 'idle', true, 0);
+  idle.setMixDuration(GREET_MIX);
 }
 
 const app = {
@@ -115,18 +142,12 @@ const app = {
   update(_spineCanvas, delta) {
     if (!skeleton || !state) return;
 
-    blinkIn -= delta;
-    if (blinkIn <= 0) {
-      state.setAnimation(1, 'blink', false);
-      blinkIn = 3 + Math.random() * 4;
-    }
-
-    if (hopRemaining > 0) {
-      hopRemaining = Math.max(0, hopRemaining - delta);
-      const progress = 1 - hopRemaining / HOP_DURATION;
-      skeleton.y = Math.sin(progress * Math.PI) * 26;
-    } else {
-      skeleton.y = 0;
+    if (!greeting) {
+      blinkIn -= delta;
+      if (blinkIn <= 0) {
+        state.setAnimation(1, 'blink', false);
+        blinkIn = 3 + Math.random() * 4;
+      }
     }
 
     // Spine 更新顺序：推进状态 -> 推进骨骼时间 -> 应用姿势 -> 锁定缩放 -> 计算世界变换。
@@ -215,7 +236,7 @@ function endDrag() {
   dragging = false;
   flushDrag();
   setWalking(false);
-  if (!moved) hop();
+  if (!moved) greet();
 }
 
 canvas.addEventListener('pointerup', (event) => {

@@ -195,14 +195,21 @@ skeleton.scaleY = 1;
 
 ## 8. 动画规则
 
-- track 0：`idle` / `walk`
+- track 0：`idle` / `walk` / 问候序列
   - 默认 `idle`
   - 拖拽时 `walk`
   - 松手回 `idle`
+  - 单击（未拖拽）触发问候序列：
+    1. `turn-left-to-front`
+    2. `hi`
+    3. `turn-left-to-front` 倒放
+    4. `idle`
 - track 1：`blink`
   - 定时器每 3–7 秒播放
-  - 点击没有发生拖拽时触发 `hop()`，同时播放一次 blink
-- 点击跳跃不是 Spine 动画，是渲染层用 `skeleton.y = Math.sin(...) * 26` 做的临时位移。
+  - 问候序列开始时用 `setEmptyAnimation(1, 0)` 清空，并在 `greeting` 期间暂停计时；否则 blink 的眼睛缩放/位移会叠到 `turn`/`hi` 的五官上，导致脸歪。
+- 倒放使用 Spine 4.3 的 `TrackEntry.reverse = true`，不要手写反向关键帧。
+- 队列中的短动画可能不触发 `complete`，用 `end` 事件重置 `greeting` 标志。
+- 问候序列中每段 mix 用 `entry.setMixDuration(0.12)`，不要只改 `mixDuration` 字段，否则 delay 不会重算。
 - `stateData.defaultMix = 0.22`
 
 每帧更新顺序必须保持：
