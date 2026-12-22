@@ -7,7 +7,7 @@ const config = await window.petBridge.getConfig().catch(() => ({
   walkAnimationScale: 1,
   clickReactionWeights: { hop: 3, greet: 7 },
 }));
-const settings = await window.petBridge.getSettings().catch(() => ({ walkSpeedMultiplier: 1 }));
+const settings = await window.petBridge.getSettings().catch(() => ({ walkSpeedMultiplier: 1, eyeTracking: true }));
 
 const canvas = document.getElementById('pet-canvas');
 const errorBox = document.getElementById('error');
@@ -38,6 +38,7 @@ let eyePoseY = 0;
 let cursorX = 0;
 let cursorY = 0;
 let cursorValid = false;
+let eyeTrackingEnabled = settings && settings.eyeTracking !== false;
 const rawMultiplier = Number(settings && settings.walkSpeedMultiplier);
 let walkSpeedMultiplier = Number.isFinite(rawMultiplier) && rawMultiplier > 0 ? rawMultiplier : 1;
 const EYE_TRACK_SMOOTH = 12;
@@ -167,7 +168,7 @@ function updateEyeTracking(delta) {
   }
 
   const centerX = canvas.clientWidth / 2;
-  const onFacingSide = cursorValid && (facingRight ? cursorX > centerX : cursorX < centerX);
+  const onFacingSide = eyeTrackingEnabled && cursorValid && (facingRight ? cursorX > centerX : cursorX < centerX);
   let goalX = eyeTargetBone.data.setupPose.x;
   let goalY = eyeTargetBone.data.setupPose.y;
 
@@ -447,6 +448,10 @@ window.petBridge.onCursor((x, y) => {
   cursorX = x;
   cursorY = y;
   cursorValid = true;
+});
+
+window.petBridge.onEyeTrackingChanged((enabled) => {
+  eyeTrackingEnabled = Boolean(enabled);
 });
 
 window.addEventListener('resize', () => {

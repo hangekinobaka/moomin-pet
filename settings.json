@@ -1,5 +1,6 @@
 {
   "sizeScale": 0.85,
   "language": "zh-CN",
-  "walkSpeedMultiplier": 1
+  "walkSpeedMultiplier": 1,
+  "eyeTracking": true
 }

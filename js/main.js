@@ -80,7 +80,7 @@ function loadConfig() {
 // 用户设置单独存放，和开发者用的 config.json 分开；删除 settings.json 即回到默认大小与首次语言检测。
 // User settings live apart from developer-facing config.json; deleting settings.json resets size and re-detects language.
 const SETTINGS_PATH = path.join(APP_ROOT, 'settings.json');
-const DEFAULT_SETTINGS = { sizeScale: 1, language: 'en-US', walkSpeedMultiplier: 1 };
+const DEFAULT_SETTINGS = { sizeScale: 1, language: 'en-US', walkSpeedMultiplier: 1, eyeTracking: true };
 const SIZE_SCALE_MIN = 0.5;
 const SIZE_SCALE_MAX = 1.5;
 const WALK_SPEED_MULTIPLIER_MIN = 0.25;
@@ -91,6 +91,7 @@ const STRINGS = {
     panelTitle: 'Moomin 设置',
     alwaysOnTop: '始终置顶',
     clickThrough: '鼠标穿透',
+    eyeTracking: '眼睛跟随鼠标',
     backToCorner: '回到右下角',
     settings: '设置…',
     reload: '重新加载',
@@ -102,6 +103,7 @@ const STRINGS = {
     panelTitle: 'Moomin Settings',
     alwaysOnTop: 'Always on Top',
     clickThrough: 'Click Through',
+    eyeTracking: 'Eyes Follow Cursor',
     backToCorner: 'Back to Bottom Right',
     settings: 'Settings…',
     reload: 'Reload',
@@ -155,6 +157,7 @@ function loadSettings() {
         sizeScale: DEFAULT_SETTINGS.sizeScale,
         language: detectLanguage(),
         walkSpeedMultiplier: DEFAULT_SETTINGS.walkSpeedMultiplier,
+        eyeTracking: DEFAULT_SETTINGS.eyeTracking,
       };
       saveSettings(initial);
       return initial;
@@ -165,6 +168,9 @@ function loadSettings() {
       sizeScale: clampSizeScale(raw && raw.sizeScale),
       language: savedLanguage || detectLanguage(),
       walkSpeedMultiplier: clampWalkSpeedMultiplier(raw && raw.walkSpeedMultiplier),
+      eyeTracking: typeof (raw && raw.eyeTracking) === 'boolean'
+        ? raw.eyeTracking
+        : DEFAULT_SETTINGS.eyeTracking,
     };
     // 首次检测的结果补写回文件，避免每次启动都重新检测。
     if (!savedLanguage) saveSettings(loaded);
@@ -175,6 +181,7 @@ function loadSettings() {
       sizeScale: DEFAULT_SETTINGS.sizeScale,
       language: detectLanguage(),
       walkSpeedMultiplier: DEFAULT_SETTINGS.walkSpeedMultiplier,
+      eyeTracking: DEFAULT_SETTINGS.eyeTracking,
     };
   }
 }
@@ -234,6 +241,12 @@ function buildMenu() {
       checked: clickThrough,
       click: (item) => setClickThrough(item.checked),
     },
+    {
+      label: t('eyeTracking'),
+      type: 'checkbox',
+      checked: settings.eyeTracking,
+      click: (item) => setEyeTracking(item.checked),
+    },
     { type: 'separator' },
     { label: t('backToCorner'), click: resetPosition },
     { label: t('settings'), click: openSettings },
@@ -246,6 +259,16 @@ function buildMenu() {
 function setClickThrough(enabled) {
   clickThrough = enabled;
   if (win) win.setIgnoreMouseEvents(enabled, { forward: true });
+}
+
+// 眼睛跟随鼠标开关：持久化并通知渲染层；坐标采样也会随之跳过以省 IPC。
+// Toggle eye tracking: persist and notify the renderer; cursor sampling stops when off.
+function setEyeTracking(enabled) {
+  const next = Boolean(enabled);
+  if (next === settings.eyeTracking) return;
+  settings = { ...settings, eyeTracking: next };
+  saveSettings(settings);
+  if (win && !win.isDestroyed()) win.webContents.send('pet:eye-tracking-changed', next);
 }
 
 // 显示/隐藏状态由右键菜单和全局快捷键共用。
@@ -272,6 +295,12 @@ function buildTrayMenu() {
       type: 'checkbox',
       checked: clickThrough,
       click: (item) => setClickThrough(item.checked),
+    },
+    {
+      label: t('eyeTracking'),
+      type: 'checkbox',
+      checked: settings.eyeTracking,
+      click: (item) => setEyeTracking(item.checked),
     },
     { type: 'separator' },
     {
@@ -309,7 +338,7 @@ function registerShortcuts() {
 function startCursorTracking() {
   if (cursorTimer) return;
   cursorTimer = setInterval(() => {
-    if (!win || win.isDestroyed() || hidden) return;
+    if (!win || win.isDestroyed() || hidden || !settings.eyeTracking) return;
     const point = screen.getCursorScreenPoint();
     const bounds = win.getBounds();
     const x = Math.round(point.x - bounds.x);

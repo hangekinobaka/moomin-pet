@@ -18,4 +18,5 @@ contextBridge.exposeInMainWorld('petBridge', {
   menu: () => ipcRenderer.send('pet:menu'),
   onEdge: (callback) => ipcRenderer.on('pet:edge', (_event, edge) => callback(edge)),
   onCursor: (callback) => ipcRenderer.on('pet:cursor', (_event, x, y) => callback(x, y)),
+  onEyeTrackingChanged: (callback) => ipcRenderer.on('pet:eye-tracking-changed', (_event, enabled) => callback(enabled)),
 });

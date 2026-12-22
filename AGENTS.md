@@ -48,7 +48,7 @@ assets/
     moomin.png        Spine 官方 atlas 对应贴图
   tray.png            右下角托盘图标
 config.json           开发者参数（走路速度、走路动画系数、点击动画权重等），不是最终用户的设置入口
-settings.json         用户设置（sizeScale、language、walkSpeedMultiplier），由设置面板写入；删除即回退默认
+settings.json         用户设置（sizeScale、language、walkSpeedMultiplier、eyeTracking），由设置面板/菜单写入；删除即回退默认
 package.json          依赖、启动脚本、Electron 镜像配置
 README.md             用户使用说明
 SPINE_RUNTIME_LICENSE.txt  Spine Runtime 许可证
@@ -70,8 +70,8 @@ AGENTS.md             本文件，开发前必读
 - 注册 `pet://` 协议并用本地文件响应请求（注意 MIME map）
 - 创建 `BrowserWindow`
 - 管理权限菜单、托盘菜单、全局快捷键
-- 处理 `pet:get-config`、`pet:get-settings`、`pet:set-size`、`pet:reset-size`、`pet:set-language`、`pet:set-walk-speed`、`pet:reset-walk-speed`、`pet:drag`、`pet:move`、`pet:resize`、`pet:menu` IPC，并通过 `pet:edge`、`pet:size-changed`、`pet:walk-speed-changed`、`pet:cursor` 通知渲染层
-- `loadConfig()` 读取 `config.json`（开发者参数）；`loadSettings()` / `saveSettings()` 读写 `settings.json`（用户大小 + 语言 + 行走速度倍数）
+- 处理 `pet:get-config`、`pet:get-settings`、`pet:set-size`、`pet:reset-size`、`pet:set-language`、`pet:set-walk-speed`、`pet:reset-walk-speed`、`pet:drag`、`pet:move`、`pet:resize`、`pet:menu` IPC，并通过 `pet:edge`、`pet:size-changed`、`pet:walk-speed-changed`、`pet:cursor`、`pet:eye-tracking-changed` 通知渲染层
+- `loadConfig()` 读取 `config.json`（开发者参数）；`loadSettings()` / `saveSettings()` 读写 `settings.json`（用户大小 + 语言 + 行走速度倍数 + 眼睛跟随开关）
 - 创建独立的设置面板窗口（`settings.html`），同样保持 `contextIsolation: true` / `nodeIntegration: false`
 
 窗口关键配置：
@@ -108,6 +108,7 @@ window.petBridge.resize(width, height)
 window.petBridge.menu()
 window.petBridge.onEdge(callback)
 window.petBridge.onCursor(callback)
+window.petBridge.onEyeTrackingChanged(callback)
 ```
 
 严格保持 `contextIsolation: true` 和 `nodeIntegration: false`。不要把 Electron API 直接暴露给渲染进程。
@@ -280,6 +281,7 @@ skeleton.updateWorldTransform(spine.Physics.update);
 - 骨架里有控制骨 `eye-target`（root 子骨），其子骨 `target-eye-l` / `target-eye-r` 通过 IK 约束驱动 `pupil-l` / `pupil-r`；移动 `eye-target` 即可让瞳孔看向目标。
 - 鼠标全局坐标由主进程 `startCursorTracking()` 每 33ms 用 `screen.getCursorScreenPoint()` 采样，换算成相对窗口左上角的 CSS 坐标，经 `pet:cursor` 发给渲染层（仅坐标变化时发；窗口自动散步导致鼠标相对坐标变化时也会更新）。
 - 渲染层 `updateEyeTracking(delta)`：只在「朝向侧」追踪 —— 朝左（`facingRight=false`）时 `cursorX < canvas.clientWidth/2`，朝右时 `cursorX > canvas.clientWidth/2`；鼠标越过中线到背后侧则平滑回到 `eye-target` 的 setup 位置（`data.setupPose.x/y`）。
+- 开关 `settings.eyeTracking`（默认 `true`）：右键/托盘菜单的「眼睛跟随鼠标」checkbox 通过 `setEyeTracking()` 切换，持久化并发 `pet:eye-tracking-changed` 给渲染层；关闭时主进程跳过光标采样省 IPC，渲染层 `eyeTrackingEnabled=false` 使 `onFacingSide` 恒为 false，眼睛平滑回正。
 - 坐标换算：`camera.screenToWorld(new spine.Vector3(cursorX, cursorY, 0), canvas.clientWidth, canvas.clientHeight)` 得世界坐标；因 `eye-target` 父骨是 root，而 root 世界变换仅由 `skeleton.scaleX/x/y` 决定，反解局部坐标 `pose.x = (world.x - skeleton.x) / skeleton.scaleX`、`pose.y = (world.y - skeleton.y) / skeleton.scaleY`，这样镜像朝右时也能对准鼠标。
 - 用指数平滑 `1 - Math.exp(-EYE_TRACK_SMOOTH * delta)` 插值，避免眼睛瞬移；`EYE_TRACK_SMOOTH = 12`。
 - Spine 4.3 的 `BoneData` 没有直接的 `x/y`，setup 坐标在 `data.setupPose.x/y`；写入用 `eyeTargetBone.pose.setPosition()`。
@@ -372,7 +374,7 @@ npm start
 - 右键或托盘「设置…」：面板打开，拖动滑块姆明实时变大/变小，窗口保持中心不跳到右下角；重开面板保留上次大小，「恢复默认」回到 100%
 - 语言：首次启动按系统语言取默认，面板切换后菜单和面板文字同步变，改大小后语言不丢失，重启保持
 - 行走速度：面板调倍数改变窗口位移；`config.walkAnimationScale` 单独改动画快慢（reload 生效），idle/blink/问候不受影响，重启保持
-- 眼睛追踪：鼠标在姆明朝向侧时瞳孔跟随、越过中线到背后侧回正；朝右镜像时同样对准鼠标；问候时眼睛交给动画
+- 眼睛追踪：鼠标在姆明朝向侧时瞳孔跟随、越过中线到背后侧回正；朝右镜像时同样对准鼠标；问候时眼睛交给动画；菜单「眼睛跟随鼠标」可关闭，关闭后眼睛回正、重启保持
 - 缩放后再拖拽：仍然 1:1 跟手、不放大
 - `Ctrl+Alt+M` 鼠标穿透
 - `Ctrl+Alt+H` 隐藏/显示
