@@ -15,6 +15,8 @@ let windowWidth = 360;
 let windowHeight = 620;
 let win = null;
 let tray = null;
+let settingsWin = null;
+let baseSize = null;
 let clickThrough = false;
 let hidden = false;
 
@@ -32,6 +34,7 @@ const MIME_TYPES = {
 // Defaults live here; missing config.json fields fall back automatically.
 const DEFAULT_CONFIG = {
   walkSpeed: 34,
+  walkAnimationScale: 1,
   clickReactionWeights: { hop: 3, greet: 7 },
 };
 
@@ -51,6 +54,12 @@ function loadConfig() {
       config.walkSpeed = DEFAULT_CONFIG.walkSpeed;
     }
 
+    if (Number.isFinite(raw.walkAnimationScale) && raw.walkAnimationScale > 0) {
+      config.walkAnimationScale = raw.walkAnimationScale;
+    } else {
+      config.walkAnimationScale = DEFAULT_CONFIG.walkAnimationScale;
+    }
+
     if (raw.clickReactionWeights && typeof raw.clickReactionWeights === 'object') {
       const weights = {};
       for (const [name, value] of Object.entries(raw.clickReactionWeights)) {
@@ -65,6 +74,118 @@ function loadConfig() {
     return config;
   }
 }
+
+// 用户设置单独存放，和开发者用的 config.json 分开；删除 settings.json 即回到默认大小与首次语言检测。
+// User settings live apart from developer-facing config.json; deleting settings.json resets size and re-detects language.
+const SETTINGS_PATH = path.join(APP_ROOT, 'settings.json');
+const DEFAULT_SETTINGS = { sizeScale: 1, language: 'en-US', walkSpeedMultiplier: 1 };
+const SIZE_SCALE_MIN = 0.5;
+const SIZE_SCALE_MAX = 1.5;
+const WALK_SPEED_MULTIPLIER_MIN = 0.25;
+const WALK_SPEED_MULTIPLIER_MAX = 1.75;
+
+const STRINGS = {
+  'zh-CN': {
+    panelTitle: 'Moomin 设置',
+    alwaysOnTop: '始终置顶',
+    clickThrough: '鼠标穿透',
+    backToCorner: '回到右下角',
+    settings: '设置…',
+    reload: '重新加载',
+    quit: '退出',
+    hide: '隐藏 Moomin',
+    show: '显示 Moomin',
+  },
+  'en-US': {
+    panelTitle: 'Moomin Settings',
+    alwaysOnTop: 'Always on Top',
+    clickThrough: 'Click Through',
+    backToCorner: 'Back to Bottom Right',
+    settings: 'Settings…',
+    reload: 'Reload',
+    quit: 'Quit',
+    hide: 'Hide Moomin',
+    show: 'Show Moomin',
+  },
+};
+
+function t(key) {
+  const table = STRINGS[settings.language] || STRINGS['en-US'];
+  return table[key] || key;
+}
+
+function clampSizeScale(value) {
+  const scale = Number(value);
+  if (!Number.isFinite(scale)) return DEFAULT_SETTINGS.sizeScale;
+  return Math.min(SIZE_SCALE_MAX, Math.max(SIZE_SCALE_MIN, scale));
+}
+
+function clampWalkSpeedMultiplier(value) {
+  const multiplier = Number(value);
+  if (!Number.isFinite(multiplier)) return DEFAULT_SETTINGS.walkSpeedMultiplier;
+  return Math.min(WALK_SPEED_MULTIPLIER_MAX, Math.max(WALK_SPEED_MULTIPLIER_MIN, multiplier));
+}
+
+function normalizeLanguage(value) {
+  return value === 'zh-CN' || value === 'en-US' ? value : null;
+}
+
+// 只在首次启动时检测系统语言：中文（含繁体）用中文，其余用英文。
+// Detect system language only on first launch: Chinese (incl. traditional) -> Chinese, else English.
+function detectLanguage() {
+  try {
+    // getLocale() 在部分 Windows 环境返回空串，改用系统首选语言列表更可靠。
+    // getLocale() can be empty on some Windows setups; prefer the OS language list.
+    const preferred = typeof app.getPreferredSystemLanguages === 'function'
+      ? app.getPreferredSystemLanguages()
+      : [app.getLocale()];
+    const isChinese = preferred.some((lang) => String(lang).toLowerCase().startsWith('zh'));
+    return isChinese ? 'zh-CN' : 'en-US';
+  } catch {
+    return 'en-US';
+  }
+}
+
+function loadSettings() {
+  try {
+    if (!fs.existsSync(SETTINGS_PATH)) {
+      const initial = {
+        sizeScale: DEFAULT_SETTINGS.sizeScale,
+        language: detectLanguage(),
+        walkSpeedMultiplier: DEFAULT_SETTINGS.walkSpeedMultiplier,
+      };
+      saveSettings(initial);
+      return initial;
+    }
+    const raw = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8'));
+    const savedLanguage = normalizeLanguage(raw && raw.language);
+    const loaded = {
+      sizeScale: clampSizeScale(raw && raw.sizeScale),
+      language: savedLanguage || detectLanguage(),
+      walkSpeedMultiplier: clampWalkSpeedMultiplier(raw && raw.walkSpeedMultiplier),
+    };
+    // 首次检测的结果补写回文件，避免每次启动都重新检测。
+    if (!savedLanguage) saveSettings(loaded);
+    return loaded;
+  } catch (error) {
+    console.warn('[settings] failed to load settings.json, using defaults:', error.message);
+    return {
+      sizeScale: DEFAULT_SETTINGS.sizeScale,
+      language: detectLanguage(),
+      walkSpeedMultiplier: DEFAULT_SETTINGS.walkSpeedMultiplier,
+    };
+  }
+}
+
+function saveSettings(next) {
+  try {
+    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(next, null, 2) + '\n');
+  } catch (error) {
+    console.warn('[settings] failed to save settings.json:', error.message);
+  }
+}
+
+let settings = loadSettings();
 
 function safeResolve(url) {
   const parsed = new URL(url);
@@ -100,22 +221,23 @@ function resetPosition() {
 function buildMenu() {
   return Menu.buildFromTemplate([
     {
-      label: '始终置顶',
+      label: t('alwaysOnTop'),
       type: 'checkbox',
       checked: win.isAlwaysOnTop(),
       click: (item) => win.setAlwaysOnTop(item.checked, 'floating'),
     },
     {
-      label: '鼠标穿透',
+      label: t('clickThrough'),
       type: 'checkbox',
       checked: clickThrough,
       click: (item) => setClickThrough(item.checked),
     },
     { type: 'separator' },
-    { label: '回到右下角', click: resetPosition },
-    { label: '重新加载', click: () => win.reload() },
+    { label: t('backToCorner'), click: resetPosition },
+    { label: t('settings'), click: openSettings },
+    { label: t('reload'), click: () => win.reload() },
     { type: 'separator' },
-    { label: '退出', click: () => app.quit() },
+    { label: t('quit'), click: () => app.quit() },
   ]);
 }
 
@@ -135,31 +257,32 @@ function setHidden(value) {
 
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
-    { label: hidden ? '显示 Moomin' : '隐藏 Moomin', click: () => setHidden(!hidden) },
+    { label: hidden ? t('show') : t('hide'), click: () => setHidden(!hidden) },
     { type: 'separator' },
     {
-      label: '始终置顶',
+      label: t('alwaysOnTop'),
       type: 'checkbox',
       checked: win ? win.isAlwaysOnTop() : true,
       click: (item) => win && win.setAlwaysOnTop(item.checked, 'floating'),
     },
     {
-      label: '鼠标穿透',
+      label: t('clickThrough'),
       type: 'checkbox',
       checked: clickThrough,
       click: (item) => setClickThrough(item.checked),
     },
     { type: 'separator' },
     {
-      label: '回到右下角',
+      label: t('backToCorner'),
       click: () => {
         setHidden(false);
         resetPosition();
       },
     },
-    { label: '重新加载', click: () => win && win.reload() },
+    { label: t('settings'), click: openSettings },
+    { label: t('reload'), click: () => win && win.reload() },
     { type: 'separator' },
-    { label: '退出', click: () => app.quit() },
+    { label: t('quit'), click: () => app.quit() },
   ]);
 }
 
@@ -219,6 +342,54 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 }
 
+function openSettings() {
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.focus();
+    return;
+  }
+  settingsWin = new BrowserWindow({
+    width: 400,
+    height: 430,
+    resizable: false,
+    maximizable: false,
+    alwaysOnTop: true,
+    title: t('panelTitle'),
+    webPreferences: {
+      preload: path.join(APP_ROOT, 'js', 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  settingsWin.setMenu(null);
+  settingsWin.setAlwaysOnTop(true, 'floating');
+  settingsWin.loadURL('pet://pet/settings.html');
+  settingsWin.on('closed', () => { settingsWin = null; });
+}
+
+// 用户缩放：保持窗口中心，显式改尺寸并通知渲染层重新适配相机。
+// 普通 resize 事件不重算 zoom，避免拖拽放大；这里只在用户主动改大小时触发。
+function applySizeScale() {
+  if (!win || win.isDestroyed() || !baseSize) return;
+  const width = Math.max(1, Math.round(baseSize.width * settings.sizeScale));
+  const height = Math.max(1, Math.round(baseSize.height * settings.sizeScale));
+  if (width === windowWidth && height === windowHeight) return;
+
+  const bounds = win.getBounds();
+  const centerX = bounds.x + bounds.width / 2;
+  const centerY = bounds.y + bounds.height / 2;
+
+  win.setContentSize(width, height);
+  const actual = win.getBounds();
+  windowWidth = actual.width;
+  windowHeight = actual.height;
+
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const x = Math.min(Math.max(Math.round(centerX - actual.width / 2), area.x), area.x + area.width - actual.width);
+  const y = Math.min(Math.max(Math.round(centerY - actual.height / 2), area.y), area.y + area.height - actual.height);
+  win.setBounds({ x, y, width: actual.width, height: actual.height });
+  win.webContents.send('pet:size-changed');
+}
+
 app.whenReady().then(() => {
   registerProtocol();
   createWindow();
@@ -272,8 +443,13 @@ ipcMain.on('pet:resize', (_event, width, height) => {
   if (!win || win.isDestroyed()) return;
   const w = Math.max(1, Math.round(width));
   const h = Math.max(1, Math.round(height));
-  if (w === windowWidth && h === windowHeight) return;
-  win.setContentSize(w, h);
+  // 渲染层上报的是未缩放的基准尺寸，主进程统一乘用户设置的 sizeScale。
+  // Renderer reports the unscaled base size; main applies the user's sizeScale.
+  baseSize = { width: w, height: h };
+  const scaledWidth = Math.max(1, Math.round(w * settings.sizeScale));
+  const scaledHeight = Math.max(1, Math.round(h * settings.sizeScale));
+  if (scaledWidth === windowWidth && scaledHeight === windowHeight) return;
+  win.setContentSize(scaledWidth, scaledHeight);
   const bounds = win.getBounds();
   windowWidth = bounds.width;
   windowHeight = bounds.height;
@@ -283,4 +459,45 @@ ipcMain.on('pet:resize', (_event, width, height) => {
 ipcMain.on('pet:menu', () => {
   if (!win || win.isDestroyed()) return;
   buildMenu().popup({ window: win });
+});
+
+ipcMain.handle('pet:get-settings', () => ({ ...settings }));
+
+ipcMain.on('pet:set-size', (_event, scale) => {
+  const next = clampSizeScale(scale);
+  if (next === settings.sizeScale) return;
+  settings = { ...settings, sizeScale: next };
+  saveSettings(settings);
+  applySizeScale();
+});
+
+ipcMain.on('pet:reset-size', () => {
+  if (settings.sizeScale === DEFAULT_SETTINGS.sizeScale) return;
+  settings = { ...settings, sizeScale: DEFAULT_SETTINGS.sizeScale };
+  saveSettings(settings);
+  applySizeScale();
+});
+
+ipcMain.on('pet:set-language', (_event, language) => {
+  const next = normalizeLanguage(language) || 'en-US';
+  if (next === settings.language) return;
+  settings = { ...settings, language: next };
+  saveSettings(settings);
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.setTitle(t('panelTitle'));
+});
+
+ipcMain.on('pet:set-walk-speed', (_event, multiplier) => {
+  const next = clampWalkSpeedMultiplier(multiplier);
+  if (next === settings.walkSpeedMultiplier) return;
+  settings = { ...settings, walkSpeedMultiplier: next };
+  saveSettings(settings);
+  if (win && !win.isDestroyed()) win.webContents.send('pet:walk-speed-changed', next);
+});
+
+ipcMain.on('pet:reset-walk-speed', () => {
+  const next = DEFAULT_SETTINGS.walkSpeedMultiplier;
+  if (next === settings.walkSpeedMultiplier) return;
+  settings = { ...settings, walkSpeedMultiplier: next };
+  saveSettings(settings);
+  if (win && !win.isDestroyed()) win.webContents.send('pet:walk-speed-changed', next);
 });

@@ -1,9 +1,11 @@
 {
   "_notes": {
     "walkSpeed": "自动散步时的窗口移动速度，单位：像素/秒。",
+    "walkAnimationScale": "走路动画（start-walk / walk）的播放速度系数，只影响动画不影响窗口位移。1 为正常，大于 1 加快，小于 1 减慢；会再乘以设置面板里的行走速度倍数。",
     "clickReactionWeights": "点击反应的权重，数值越大越常出现；比例会自动归一化，不需要加起来等于 1。"
   },
-  "walkSpeed": 45,
+  "walkSpeed": 85,
+  "walkAnimationScale": 1.8,
   "clickReactionWeights": {
     "hop": 3,
     "greet": 7

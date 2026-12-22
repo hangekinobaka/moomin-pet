@@ -4,7 +4,7 @@
 
 A Windows desktop pet built from the provided Spine 4.3 skeleton, rendered in a transparent, always-on-top Electron window.
 
-Run `npm install` then `npm start`. The pet occasionally walks left or right, actually moving the window and turning around at screen edges while keeping its facing direction. Walking starts with `start-walk` and ends with it reversed. Drag to move, left-click to randomly hop or play a greeting sequence, right-click for the menu. The system-tray icon opens the same controls, including hide/show and quit. `Ctrl+Alt+M` toggles click-through and `Ctrl+Alt+H` hides or shows the pet. Tune `walkSpeed` and `clickReactionWeights` in `config.json`; reload or restart to apply. The Spine-exported `moomin.atlas` is used as-is. See `SPINE_RUNTIME_LICENSE.txt` for Spine Runtime licensing.
+Run `npm install` then `npm start`. The pet occasionally walks left or right, actually moving the window and turning around at screen edges while keeping its facing direction. Walking starts with `start-walk` and ends with it reversed. Drag to move, left-click to randomly hop or play a greeting sequence, right-click for the menu. The system-tray icon opens the same controls, including hide/show and quit. Open "设置…" from the right-click or tray menu to resize the pet with a live-preview slider; the value is saved in `settings.json`. `Ctrl+Alt+M` toggles click-through and `Ctrl+Alt+H` hides or shows the pet. Tune `walkSpeed` and `clickReactionWeights` in `config.json`; reload or restart to apply. The Spine-exported `moomin.atlas` is used as-is. See `SPINE_RUNTIME_LICENSE.txt` for Spine Runtime licensing.
 
 用提供的 Spine 4.3 小人和动画制作的 Windows 桌面宠物。透明无边框窗口，默认在屏幕右下角。
 
@@ -24,20 +24,32 @@ node node_modules/electron/install.js
 
 ## 配置
 
-项目根目录的 `config.json` 可以调整：
+`config.json` 是开发者参数入口（不是最终用户的设置界面）：
 
 - `walkSpeed`：自动散步时窗口移动速度，单位像素/秒
+- `walkAnimationScale`：走路动画（`start-walk` / `walk`）的播放速度系数，1 为正常，大于 1 加快、小于 1 减慢。**只影响动画**、不影响窗口位移；最终动画速度 = 此系数 × 设置面板里的行走速度倍数
 - `clickReactionWeights`：点击反应权重，数值越大越常出现；比例会自动归一化
 
 当前点击反应有 `hop`（小跳眨眼）和 `greet`（问候序列），默认权重为 `hop: 3`、`greet: 7`。修改配置后用托盘菜单的“重新加载”，或重启应用即可生效。
+
+## 设置面板
+
+右键或托盘菜单的「设置…」打开设置面板，可调整大小与语言：
+
+- **大小**：拖动滑块调整姆明大小（50%~150%），正中间是 100%（正常），窗口以中心为锚点缩放，不会跳回右下角。
+- **行走速度**：调整走路速度倍数（0.25×~1.75×），正中间是 1×（正常），它是 `config.json` 里 `walkSpeed` 的倍数，窗口移动会跟着变快或变慢；动画播放速度也会变，但还额外受 `config.walkAnimationScale` 影响。idle、眨眼、问候不受影响。
+- **语言**：在下拉框里选中文或 English，面板和右键/托盘菜单文字会立即切换，无需重启。
+- 点「恢复默认」把大小和行走速度都回到 100% / 1×。
+
+设置自动保存到 `settings.json`，下次启动仍然生效。语言只在首次启动时按系统语言选默认值（中文/繁体中文用中文，其他用英文）。如果面板有问题，删除 `settings.json` 即回到默认大小并重新检测语言。
 
 ## 操作
 
 - 平时：每隔几秒会向左或向右走一小段（第一次固定朝左，之后随机），窗口会真的移动，碰到屏幕边缘会掉头，停下后保持当前朝向
 - 按住 Left 拖动：移动 Moomin，拖动时播放 `walk`
 - 单击：随机播放小跳眨眼，或问候序列（转身到正面 → `hi` → 倒放转身回到左侧 → `idle`）
-- 右键：菜单（置顶 / 鼠标穿透 / 回到右下角 / 重新加载 / 退出）
-- 右下角状态栏托盘图标：左键或右键都能打开控制菜单（显示/隐藏、置顶、穿透、复位、重载、退出）
+- 右键：菜单（置顶 / 鼠标穿透 / 回到右下角 / 设置… / 重新加载 / 退出）
+- 右下角状态栏托盘图标：左键或右键都能打开控制菜单（显示/隐藏、置顶、穿透、复位、设置…、重载、退出）
 - `Ctrl+Alt+M`：切换鼠标穿透（穿透后鼠标点击会落到下面的窗口）
 - `Ctrl+Alt+H`：隐藏 / 显示
 

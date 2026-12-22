@@ -35,16 +35,20 @@ npm start
 js/                    所有项目 JS 都放在此目录
   main.js             Electron 主进程：窗口、协议、托盘、菜单、快捷键、IPC
   renderer.js         渲染进程：Spine 加载/更新/绘制、窗口自适应、拖拽交互
-  preload.js          contextBridge 安全桥：drag / resize / menu 三个 IPC
+  preload.js          contextBridge 安全桥：配置 / 设置 / 拖拽 / 移动 / 缩放 / 菜单 IPC
+  settings.js        设置面板页面逻辑（滑块实时预览）
 index.html            页面入口，只有 canvas 和错误框
 style.css             透明布局与 canvas 样式
+settings.html         设置面板页面入口
+settings.css          设置面板样式（普通不透明窗口）
 assets/
   spine_moomin/
     moomin.json       Spine 骨架/动画数据
     moomin.atlas      Spine 官方 atlas
     moomin.png        Spine 官方 atlas 对应贴图
   tray.png            右下角托盘图标
-config.json           用户可调参数（走路速度、点击动画权重等）
+config.json           开发者参数（走路速度、走路动画系数、点击动画权重等），不是最终用户的设置入口
+settings.json         用户设置（sizeScale、language、walkSpeedMultiplier），由设置面板写入；删除即回退默认
 package.json          依赖、启动脚本、Electron 镜像配置
 README.md             用户使用说明
 SPINE_RUNTIME_LICENSE.txt  Spine Runtime 许可证
@@ -66,8 +70,9 @@ AGENTS.md             本文件，开发前必读
 - 注册 `pet://` 协议并用本地文件响应请求（注意 MIME map）
 - 创建 `BrowserWindow`
 - 管理权限菜单、托盘菜单、全局快捷键
-- 处理 `pet:get-config`、`pet:drag`、`pet:move`、`pet:resize`、`pet:menu` IPC，并通过 `pet:edge` 通知渲染层到边掉头
-- `loadConfig()` 在 `js/main.js` 读取根目录 `config.json` 并校验/回退默认值
+- 处理 `pet:get-config`、`pet:get-settings`、`pet:set-size`、`pet:reset-size`、`pet:set-language`、`pet:set-walk-speed`、`pet:reset-walk-speed`、`pet:drag`、`pet:move`、`pet:resize`、`pet:menu` IPC，并通过 `pet:edge`、`pet:size-changed`、`pet:walk-speed-changed` 通知渲染层
+- `loadConfig()` 读取 `config.json`（开发者参数）；`loadSettings()` / `saveSettings()` 读写 `settings.json`（用户大小 + 语言 + 行走速度倍数）
+- 创建独立的设置面板窗口（`settings.html`），同样保持 `contextIsolation: true` / `nodeIntegration: false`
 
 窗口关键配置：
 
@@ -85,12 +90,23 @@ AGENTS.md             本文件，开发前必读
 
 ### preload `js/preload.js`
 
-只暴露三个方法：
+按用途暴露以下安全方法（主宠物窗口和设置面板共用同一个 preload）：
 
 ```js
-window.petBridge.drag(width, height)
+window.petBridge.getConfig()
+window.petBridge.getSettings()
+window.petBridge.setSizeScale(scale)
+window.petBridge.resetSize()
+window.petBridge.setLanguage(language)
+window.petBridge.setWalkSpeedMultiplier(multiplier)
+window.petBridge.resetWalkSpeed()
+window.petBridge.onSizeChanged(callback)
+window.petBridge.onWalkSpeedChanged(callback)
+window.petBridge.drag(dx, dy)
+window.petBridge.move(dx)
 window.petBridge.resize(width, height)
 window.petBridge.menu()
+window.petBridge.onEdge(callback)
 ```
 
 严格保持 `contextIsolation: true` 和 `nodeIntegration: false`。不要把 Electron API 直接暴露给渲染进程。
@@ -145,6 +161,7 @@ assetManager.loadJson('moomin.json');
 3. 得到 tight bounds 后，按 `TARGET_HEIGHT = 520`、`MAX_WIDTH = 340`、边距 6px 计算窗口尺寸。
 4. 通过 `petBridge.resize(w, h)` 请求主进程调整窗口。
 5. 主进程 `pet:resize` 中调用 `setContentSize()`，然后用 `win.getBounds()` 回写 `windowWidth/windowHeight`，再 `resetPosition()`。
+6. 渲染层 `pet:resize` 上报的是未缩放的基准尺寸，主进程保存为 `baseSize` 并乘 `sizeScale` 得到实际窗口尺寸（启动时仍走 `resetPosition()` 回到右下角）。用户改大小时主进程 `applySizeScale()` 用 `baseSize × sizeScale` 改窗口、保持窗口中心（不 `resetPosition()`），并发 `pet:size-changed` 让渲染层显式 `fitCamera()`。
 
 不要改回固定窗口尺寸；用户明确要求窗口只包住姆明。
 
@@ -161,6 +178,8 @@ assetManager.loadJson('moomin.json');
 原因：之前每次 resize 都重算 zoom，导致拖拽时 Windows 偶发 resize，角色跟着放大。
 
 不要删除 `pendingInitialFit` 逻辑。不要在普通 resize 事件里重算 zoom。
+
+用户通过设置面板改大小时，主进程发 `pet:size-changed`，渲染层用双重 `requestAnimationFrame` 后显式调用 `fitCamera()`。这是唯一允许的额外重算路径，不要把它加进普通 resize 事件。
 
 Spine 渲染前每帧锁定：
 
@@ -214,6 +233,9 @@ skeleton.scaleY = 1;
   - 当前只有 `hop` 和 `greet` 两个点击反应；新增反应要同时加权重项和 `pickClickReaction()` 分支。
 - 用户可调参数：
   - `walkSpeed`：自动散步速度（像素/秒），由 `config.walkSpeed` 读取，不再有硬编码常量。
+  - `walkSpeedMultiplier`：设置面板里的行走速度倍数（0.25–1.75，默认 1），存 `settings.json`。它作用于**窗口位移**，也参与动画播放速度。
+  - `walkAnimationScale`：`config.json` 里的走路动画系数（默认 1），由开发者调整，**只影响动画播放**、不影响窗口位移。动画最终速度 = `walkSpeedMultiplier × walkAnimationScale`，通过 `walkAnimationTimeScale()` 计算。
+  - 面板两个滑块的范围都刻意做成对称（大小 0.5–1.5、速度 0.25–1.75），使默认值 1.0 落在几何正中并标为「正常」；`SIZE_SCALE_MAX` / `WALK_SPEED_MULTIPLIER_MAX` 与 HTML 的 `min/max` 必须一致，改范围时两边一起改。
   - `config.json` 在启动时读取；修改后需要用托盘“重新加载”或重启生效。
   - 配置错误/缺字段时由 `js/main.js` 的 `DEFAULT_CONFIG` 回退，不要让渲染进程崩溃。
 - 平时自动散步：
@@ -221,12 +243,14 @@ skeleton.scaleY = 1;
   - 空闲 4–9 秒后先播 `start-walk`，再随机播放 `walk` 1.2–2.8 秒，停止时倒放 `start-walk` 再回 `idle`
   - `start-walk` 播放期间窗口不动；进入 `walk` 后才开始移动
   - **窗口会真的移动**：渲染层每帧按真实 `delta` 累计位移，达到 `AUTO_MOVE_MIN_STEP = 0.5px` 就通过 `pet:move` 请求主进程 `setBounds`
-  - 速度来自 `config.walkSpeed`（默认 34 px/s）；实测约 58 次/秒、每次约 0.75px，避免旧的 20Hz 大步卡顿
+  - 窗口位移速度来自 `config.walkSpeed × settings.walkSpeedMultiplier`（默认 34 px/s × 1）；实测约 58 次/秒、每次约 0.75px，避免旧的 20Hz 大步卡顿
+  - 走路动画（`start-walk` / `walk`）的 `TrackEntry.timeScale` 用 `walkAnimationTimeScale()` = `walkSpeedMultiplier × config.walkAnimationScale`；起步等待 `walkStartRemaining`（真实秒数）用 `startWalkDuration / 动画速度`，但 `addAnimation` 的 delay 仍传原始 `startWalkDuration` —— Spine 的 delay 比较的是已按 timeScale 缩放的 `trackTime`，除以倍数会让 walk 提前接管
+  - 面板调倍数时主进程发 `pet:walk-speed-changed`，渲染层用 `applyWalkTimeScale()` 遍历 track 0 当前及排队条目即时生效；`config.walkAnimationScale` 只在启动时读取（改后需 reload/重启）；idle/blink/greet 不缩放
   - 主进程把窗口限制在 `workArea` 内，碰到左右边缘发 `pet:edge`，渲染层掉头并更新 `facingRight`
   - 停下后保持当前朝向，不强制回左
   - 拖拽、问候、小跳期间不启动自动散步；这些交互会取消当前自动散步并重新计时
   - 自动散步用 `pet:move` 而不是 `pet:drag`，这样鼠标穿透时仍能移动
-  - 相关常量/配置：`AUTO_WALK_IDLE_MIN/MAX`、`AUTO_WALK_DURATION_MIN/MAX`、`config.walkSpeed`、`AUTO_MOVE_MIN_STEP`
+  - 相关常量/配置：`AUTO_WALK_IDLE_MIN/MAX`、`AUTO_WALK_DURATION_MIN/MAX`、`config.walkSpeed`、`config.walkAnimationScale`、`settings.walkSpeedMultiplier`、`AUTO_MOVE_MIN_STEP`
 - track 1：`blink`
   - 定时器每 3–7 秒播放
   - 问候序列开始时用 `setEmptyAnimation(1, 0)` 清空，并在 `greeting` 期间暂停计时；否则 blink 的眼睛缩放/位移会叠到 `turn`/`hi` 的五官上，导致脸歪。
@@ -262,9 +286,19 @@ spineCanvas.renderer.end();
 
 右键菜单和托盘菜单都要在每次弹出时现建，确保 checkbox 状态是最新的。
 
+语言设置（中英文切换）：
+
+- 语言取值只有 `zh-CN` / `en-US`，存在 `settings.json` 的 `language` 字段。
+- 只在首次启动（无 `settings.json` 或文件里无 `language`）时检测：`zh` 开头（含繁体）用 `zh-CN`，否则 `en-US`，检测结果补写回文件。
+- 检测必须用 `app.getPreferredSystemLanguages()` 遍历列表；`app.getLocale()` 在部分 Windows 环境返回空串，曾导致中文系统被判成英文。
+- 主进程用 `STRINGS` + `t(key)` 生成菜单项和面板窗口标题；`js/settings.js` 有独立的面板文案表，用 `data-i18n` 属性批量刷新文字。
+- 切换语言后菜单下次弹出即为新文案（菜单现建）；面板文字由 `applyLanguage()` 即时刷新。
+- 改 `set-size` / `reset-size` / `set-walk-speed` / `reset-walk-speed` 时务必用 `{ ...settings, 字段: ... }`，不要整体替换 `settings`，否则其他用户设置字段会被抹掉。
+
 - 右键菜单：`pet:menu` → `buildMenu().popup({ window })`
 - 托盘：`Tray` + `assets/tray.png`
   - `click` 和 `right-click` 都弹 `buildTrayMenu()`
+- 两个菜单都有「设置…」入口，通过 `openSettings()` 打开独立设置面板窗口
 - 全局快捷键：
   - `Ctrl+Alt+M`：鼠标穿透
   - `Ctrl+Alt+H`：隐藏/显示，和托盘共用 `setHidden()`
@@ -309,6 +343,7 @@ spineCanvas.renderer.end();
 ```bash
 node --check js/main.js
 node --check js/preload.js
+node --check js/settings.js
 node --input-type=module --check < js/renderer.js
 npm start
 ```
@@ -321,6 +356,10 @@ npm start
 - 单击：小跳 + 眨眼
 - 右键：菜单正常
 - 托盘图标：左键/右键弹出菜单
+- 右键或托盘「设置…」：面板打开，拖动滑块姆明实时变大/变小，窗口保持中心不跳到右下角；重开面板保留上次大小，「恢复默认」回到 100%
+- 语言：首次启动按系统语言取默认，面板切换后菜单和面板文字同步变，改大小后语言不丢失，重启保持
+- 行走速度：面板调倍数改变窗口位移；`config.walkAnimationScale` 单独改动画快慢（reload 生效），idle/blink/问候不受影响，重启保持
+- 缩放后再拖拽：仍然 1:1 跟手、不放大
 - `Ctrl+Alt+M` 鼠标穿透
 - `Ctrl+Alt+H` 隐藏/显示
 - 退出后托盘图标消失、进程结束
@@ -342,4 +381,4 @@ npm start
 
 ## 14. 一句话摘要
 
-**Electron 管窗口和系统交互，Spine WebGL 管动画渲染，preload 只暴露三个安全 IPC；窗口尺寸和拖拽逻辑非常敏感，修改前务必回归验证。**
+**Electron 管窗口和系统交互，Spine WebGL 管动画渲染，preload 只暴露安全 IPC；窗口尺寸和拖拽逻辑非常敏感，相机只在初始化和用户主动缩放时重算，修改前务必回归验证。**

@@ -4,8 +4,10 @@ import * as spine from '../node_modules/@esotericsoftware/spine-webgl/dist/esm/s
 // Config is read and validated in the main process; renderer only consumes it.
 const config = await window.petBridge.getConfig().catch(() => ({
   walkSpeed: 34,
+  walkAnimationScale: 1,
   clickReactionWeights: { hop: 3, greet: 7 },
 }));
+const settings = await window.petBridge.getSettings().catch(() => ({ walkSpeedMultiplier: 1 }));
 
 const canvas = document.getElementById('pet-canvas');
 const errorBox = document.getElementById('error');
@@ -30,6 +32,8 @@ let startWalkDuration = 0.333;
 let autoMovePending = 0;
 let nextAutoWalk = 5;
 let boundsCenterX = 0;
+const rawMultiplier = Number(settings && settings.walkSpeedMultiplier);
+let walkSpeedMultiplier = Number.isFinite(rawMultiplier) && rawMultiplier > 0 ? rawMultiplier : 1;
 const GREET_MIX = 0.12;
 const WALK_TRANSITION_MIX = 0.12;
 const HOP_DURATION = 0.46;
@@ -88,20 +92,54 @@ function fitCamera(app) {
   camera.update();
 }
 
+// 动画播放速度 = 面板倍数 × config 里的动画系数。
+// 窗口位移只用面板倍数，config 系数只微调动画，两者可分别调整。
+// Animation speed = panel multiplier × config scale; window movement uses only the panel multiplier.
+function walkAnimationTimeScale() {
+  const scale = Number(config.walkAnimationScale);
+  return walkSpeedMultiplier * (Number.isFinite(scale) && scale > 0 ? scale : 1);
+}
+
+// 渲染层的起步等待是真实秒数，动画越快等待越短；Spine 的 delay 用的却是缩放后的 trackTime，
+// 所以 delay 仍传原始 startWalkDuration，只有这里的真实倒计时要除以动画播放速度。
+// The renderer's wait is real seconds (shorter when faster), while Spine's delay uses scaled trackTime,
+// so delay keeps the raw duration and only this real-time countdown is divided by the animation speed.
+function scaledStartWalkDuration() {
+  return startWalkDuration / walkAnimationTimeScale();
+}
+
+// 给 track 0 当前及排队的走路动画设置播放速度；idle/blink/greet 不受影响。
+// Scale playback of current and queued walk entries on track 0; idle/blink/greet stay untouched.
+function applyWalkTimeScale() {
+  if (!state) return;
+  const speed = walkAnimationTimeScale();
+  let entry = state.tracks[0];
+  while (entry) {
+    const name = entry.animation && entry.animation.name;
+    if (name === 'start-walk' || name === 'walk') entry.timeScale = speed;
+    entry = entry.next;
+  }
+}
+
 // 起步：先播一次 start-walk，再接循环 walk。
 // Start: play start-walk once, then queue looping walk.
 function playWalkStart() {
+  const speed = walkAnimationTimeScale();
   const start = state.setAnimation(0, 'start-walk', false);
+  start.timeScale = speed;
   start.setMixDuration(WALK_TRANSITION_MIX);
   const walk = state.addAnimation(0, 'walk', true, startWalkDuration);
+  walk.timeScale = speed;
   walk.setMixDuration(0, startWalkDuration);
 }
 
 // 收步：倒放 start-walk，再接 idle。
 // Stop: play start-walk backwards, then queue idle.
 function playWalkStop() {
+  const speed = walkAnimationTimeScale();
   const stop = state.setAnimation(0, 'start-walk', false);
   stop.reverse = true;
+  stop.timeScale = speed;
   stop.setMixDuration(WALK_TRANSITION_MIX);
   const idle = state.addAnimation(0, 'idle', true, startWalkDuration);
   idle.setMixDuration(WALK_TRANSITION_MIX, startWalkDuration);
@@ -130,7 +168,7 @@ function startAutoWalk() {
   autoWalkActive = true;
   autoMovePending = 0;
   autoWalkRemaining = AUTO_WALK_DURATION_MIN + Math.random() * (AUTO_WALK_DURATION_MAX - AUTO_WALK_DURATION_MIN);
-  walkStartRemaining = startWalkDuration;
+  walkStartRemaining = scaledStartWalkDuration();
   playWalkStart();
 }
 
@@ -256,9 +294,9 @@ const app = {
 
       const scale = Math.min(TARGET_HEIGHT / tightBounds.height, MAX_WIDTH / tightBounds.width);
       const margin = 6;
-      const cssWidth = Math.round(tightBounds.width * scale + margin * 2);
-      const cssHeight = Math.round(tightBounds.height * scale + margin * 2);
-      window.petBridge.resize(cssWidth, cssHeight);
+      const baseWidth = tightBounds.width * scale + margin * 2;
+      const baseHeight = tightBounds.height * scale + margin * 2;
+      window.petBridge.resize(baseWidth, baseHeight);
 
       fitCamera(spineCanvas);
     } catch (error) {
@@ -298,7 +336,7 @@ const app = {
           autoWalkRemaining -= delta;
           // 每帧按真实时间累计位移，达到 0.5px 才移动，兼顾平滑和避免无效刷新。
           // Accumulate per frame and move once we reach 0.5px, balancing smoothness and redundant updates.
-          autoMovePending += autoWalkDirection * config.walkSpeed * delta;
+          autoMovePending += autoWalkDirection * config.walkSpeed * walkSpeedMultiplier * delta;
           if (Math.abs(autoMovePending) >= AUTO_MOVE_MIN_STEP) {
             window.petBridge.move(autoMovePending);
             autoMovePending = 0;
@@ -365,6 +403,23 @@ window.addEventListener('resize', () => {
     fitCamera(spineCanvasInstance);
     pendingInitialFit = false;
   }
+});
+
+// 用户通过面板改大小时显式重算相机；普通 resize 仍不重算，避免拖拽时被放大。
+// Refit camera on explicit user resize only; normal resize must stay untouched to avoid drag scaling.
+window.petBridge.onSizeChanged(() => {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (spineCanvasInstance) fitCamera(spineCanvasInstance);
+  }));
+});
+
+// 调整行走速度倍数时，立即同步正在播放/排队中的走路动画。
+// Apply the new multiplier to walk animations already playing or queued.
+window.petBridge.onWalkSpeedChanged((multiplier) => {
+  const raw = Number(multiplier);
+  if (!Number.isFinite(raw) || raw <= 0) return;
+  walkSpeedMultiplier = raw;
+  applyWalkTimeScale();
 });
 
 let dragging = false;
