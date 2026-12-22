@@ -32,8 +32,15 @@ let startWalkDuration = 0.333;
 let autoMovePending = 0;
 let nextAutoWalk = 5;
 let boundsCenterX = 0;
+let eyeTargetBone = null;
+let eyePoseX = 0;
+let eyePoseY = 0;
+let cursorX = 0;
+let cursorY = 0;
+let cursorValid = false;
 const rawMultiplier = Number(settings && settings.walkSpeedMultiplier);
 let walkSpeedMultiplier = Number.isFinite(rawMultiplier) && rawMultiplier > 0 ? rawMultiplier : 1;
+const EYE_TRACK_SMOOTH = 12;
 const GREET_MIX = 0.12;
 const WALK_TRANSITION_MIX = 0.12;
 const HOP_DURATION = 0.46;
@@ -143,6 +150,39 @@ function playWalkStop() {
   stop.setMixDuration(WALK_TRANSITION_MIX);
   const idle = state.addAnimation(0, 'idle', true, startWalkDuration);
   idle.setMixDuration(WALK_TRANSITION_MIX, startWalkDuration);
+}
+
+// 眼睛追踪：把 eye-target 移到鼠标世界坐标，IK 子骨 target-eye-l/r 驱动瞳孔。
+// 只在「朝向侧」追踪（朝左时鼠标在角色左侧，朝右时鼠标在角色右侧），
+// 鼠标越过中线到背后侧则平滑回到 setup 默认眼神。
+// Move eye-target to the cursor's world position; track only on the facing side,
+// otherwise ease back to the setup gaze.
+function updateEyeTracking(delta) {
+  if (!eyeTargetBone || !skeleton || !spineCanvasInstance) return;
+  if (greeting) {
+    // 问候动画自己驱动 eye-target，同步状态避免结束后跳变。
+    eyePoseX = eyeTargetBone.pose.x;
+    eyePoseY = eyeTargetBone.pose.y;
+    return;
+  }
+
+  const centerX = canvas.clientWidth / 2;
+  const onFacingSide = cursorValid && (facingRight ? cursorX > centerX : cursorX < centerX);
+  let goalX = eyeTargetBone.data.setupPose.x;
+  let goalY = eyeTargetBone.data.setupPose.y;
+
+  if (onFacingSide) {
+    const camera = spineCanvasInstance.renderer.camera;
+    const world = camera.screenToWorld(new spine.Vector3(cursorX, cursorY, 0), canvas.clientWidth, canvas.clientHeight);
+    // eye-target 父骨是 root，root 世界变换仅由 skeleton.scaleX/x/y 决定；反解出局部坐标。
+    goalX = (world.x - skeleton.x) / skeleton.scaleX;
+    goalY = (world.y - skeleton.y) / skeleton.scaleY;
+  }
+
+  const alpha = 1 - Math.exp(-EYE_TRACK_SMOOTH * delta);
+  eyePoseX += (goalX - eyePoseX) * alpha;
+  eyePoseY += (goalY - eyePoseY) * alpha;
+  eyeTargetBone.pose.setPosition(eyePoseX, eyePoseY);
 }
 
 function scheduleAutoWalk() {
@@ -290,6 +330,11 @@ const app = {
       skeleton.updateWorldTransform(spine.Physics.none);
       tightBounds = computeTightBounds(skeleton);
       boundsCenterX = tightBounds.x + tightBounds.width / 2;
+      eyeTargetBone = skeleton.findBone('eye-target');
+      if (eyeTargetBone) {
+        eyePoseX = eyeTargetBone.pose.x;
+        eyePoseY = eyeTargetBone.pose.y;
+      }
       scheduleAutoWalk();
 
       const scale = Math.min(TARGET_HEIGHT / tightBounds.height, MAX_WIDTH / tightBounds.width);
@@ -359,6 +404,8 @@ const app = {
     skeleton.scaleX = facingRight ? -1 : 1;
     skeleton.scaleY = 1;
     skeleton.x = facingRight ? boundsCenterX * 2 : 0;
+    // 在 state.apply 之后、世界变换之前覆盖 eye-target，避免被动画重置且让 IK 当帧生效。
+    updateEyeTracking(delta);
     skeleton.updateWorldTransform(spine.Physics.update);
   },
 
@@ -392,6 +439,14 @@ window.petBridge.onEdge((edge) => {
     autoWalkDirection = -1;
     facingRight = false;
   }
+});
+
+// 主进程定时采样全局鼠标，坐标为相对窗口左上角的 CSS 像素。
+// Main process samples the global cursor; coordinates are CSS pixels relative to the window.
+window.petBridge.onCursor((x, y) => {
+  cursorX = x;
+  cursorY = y;
+  cursorValid = true;
 });
 
 window.addEventListener('resize', () => {

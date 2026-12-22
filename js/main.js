@@ -19,6 +19,8 @@ let settingsWin = null;
 let baseSize = null;
 let clickThrough = false;
 let hidden = false;
+let cursorTimer = null;
+let lastCursor = null;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -301,6 +303,23 @@ function registerShortcuts() {
   globalShortcut.register('Ctrl+Alt+H', () => setHidden(!hidden));
 }
 
+// 定时采样全局鼠标位置，换算成相对宠物窗口左上角的 CSS 坐标发给渲染层。
+// 窗口自动散步时即使鼠标不动，相对坐标也会随窗口移动变化，因此每帧重新计算。
+// Sample the global cursor and send coordinates relative to the pet window to the renderer.
+function startCursorTracking() {
+  if (cursorTimer) return;
+  cursorTimer = setInterval(() => {
+    if (!win || win.isDestroyed() || hidden) return;
+    const point = screen.getCursorScreenPoint();
+    const bounds = win.getBounds();
+    const x = Math.round(point.x - bounds.x);
+    const y = Math.round(point.y - bounds.y);
+    if (lastCursor && lastCursor.x === x && lastCursor.y === y) return;
+    lastCursor = { x, y };
+    win.webContents.send('pet:cursor', x, y);
+  }, 33);
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: windowWidth,
@@ -395,11 +414,13 @@ app.whenReady().then(() => {
   createWindow();
   createTray();
   registerShortcuts();
+  startCursorTracking();
 });
 
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  if (cursorTimer) clearInterval(cursorTimer);
   if (tray && !tray.isDestroyed()) tray.destroy();
 });
 
