@@ -1,7 +1,7 @@
 // 零新增依赖打包脚本：把本地已安装的 Electron 运行时组装成免安装分发文件夹。
-// 表层只有「Moomin宠物.exe」启动器和「使用说明.txt」，其余全在二级 app/ 文件夹。
+// 表层只有「MoominPet.exe」启动器和「使用说明.txt」，其余全在二级 app/ 文件夹。
 // 用法：npm run build
-// 运行：双击 dist/Moomin宠物.exe
+// 运行：双击 dist/MoominPet.exe
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -27,21 +27,38 @@ const APP_FILES = [
   'assets',
 ];
 
-// 只带生产依赖，electron 本身已由运行时提供。
-const PROD_DEPS = ['spine-core', 'spine-webgl'];
+// js/renderer.js 只导入 spine-webgl/dist/esm/spine-webgl.mjs，
+// 该文件是 bundle，已内联 spine-core，因此不需要复制整个 node_modules 包
+// （可省约 10MB 的 .map/.d.ts/iife/散装模块）。
+const SPINE_ESM = path.join('@esotericsoftware', 'spine-webgl', 'dist', 'esm', 'spine-webgl.mjs');
 
-// 项目只做了中英文，locales 里其余上百种语言用不到，裁掉可省约 47MB。
+// 项目只做了简中/英文，locales 里其余语言用不到。
 // en-US 是 Chromium 的兜底语言，必须保留。
-const KEEP_LOCALES = new Set(['en-US.pak', 'en-GB.pak', 'zh-CN.pak', 'zh-TW.pak']);
+const KEEP_LOCALES = new Set(['en-US.pak', 'zh-CN.pak']);
 
-const LAUNCHER_NAME = 'Moomin宠物.exe';
+// 经过实跑验证可安全删除的 Electron 运行时文件（本项目不使用对应能力）：
+// - dxcompiler.dll：D3D12/WebGPU 的 DXC 着色器编译器，WebGL 用不到（约 25MB）
+// - d3dcompiler_47.dll：Windows 系统自带同名 DLL，无需随程序携带（约 4.7MB）
+// - electron_wer.dll：Windows 错误报告辅助模块
+// - chrome_200_percent.pak：高 DPI 下 Chromium 内建 UI 图片资源，本项目页面只用 canvas/CSS
+// 注意不要删：ffmpeg.dll、v8_context_snapshot.bin、icudtl.dat、resources.pak（删了启动即崩溃，
+// chrome_100_percent.pak 删了会在日志报资源缺失），vk_swiftshader.dll/vulkan-1.dll 是
+// 无 GPU 时的 WebGL 软件后备；LICENSES.chromium.html 为许可证合规文件，应保留。
+const ELECTRON_PRUNE = [
+  'dxcompiler.dll',
+  'd3dcompiler_47.dll',
+  'electron_wer.dll',
+  'chrome_200_percent.pak',
+];
+
+const LAUNCHER_NAME = 'MoominPet.exe';
 const INNER_EXE = 'moomin-pet.exe';
 
 const README_TEXT = [
   'Moomin 桌面宠物 — 使用说明',
   '',
   '【启动】',
-  '双击本文件夹里的「Moomin宠物.exe」即可运行，无需安装。',
+  '双击本文件夹里的「MoominPet.exe」即可运行，无需安装。',
   '请不要单独移动或删除 app 文件夹里的文件。',
   '',
   '【操作】',
@@ -154,14 +171,15 @@ function main() {
     copy(src, path.join(APP_DATA, name));
   }
 
-  // 3. 复制生产依赖到 app/resources/app/node_modules/@esotericsoftware/
-  const destScope = path.join(APP_DATA, 'node_modules', '@esotericsoftware');
-  fs.mkdirSync(destScope, { recursive: true });
-  for (const dep of PROD_DEPS) {
-    copy(path.join(ROOT, 'node_modules', '@esotericsoftware', dep), path.join(destScope, dep));
-  }
+  // 3. 只复制渲染进程实际导入的 spine-webgl ESM bundle
+  const spineDest = path.join(APP_DATA, 'node_modules', SPINE_ESM);
+  fs.mkdirSync(path.dirname(spineDest), { recursive: true });
+  copy(path.join(ROOT, 'node_modules', SPINE_ESM), spineDest);
 
-  // 4. 裁剪 locales，只保留中英文
+  // 4. 裁剪不需要的 Electron 运行时文件与多语言资源
+  for (const file of ELECTRON_PRUNE) {
+    fs.rmSync(path.join(APP, file), { force: true });
+  }
   const localesDir = path.join(APP, 'locales');
   if (fs.existsSync(localesDir)) {
     for (const file of fs.readdirSync(localesDir)) {

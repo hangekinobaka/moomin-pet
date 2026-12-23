@@ -401,14 +401,14 @@ npm start
 
 用户要求分发文件夹「表层只有 exe 和一个中文说明，其余全放二级文件夹」，因此加了零依赖打包脚本 `build.js`，命令 `npm run build`：
 
-- 目标结构：`dist/` 表层只有 `Moomin宠物.exe`（原生启动器，带姆明图标）+ `使用说明.txt` + `app/`；Electron 运行时、项目文件、settings 全在 `app/` 里。
-- `Moomin宠物.exe` 由系统自带 .NET Framework 的 `csc.exe` 编译一个几十行 C# 启动器生成（`/target:winexe` 无控制台窗口，`/win32icon` 用 `assets/tray.png` 包成的 ICO），启动 `app/moomin-pet.exe` 后自己退出；用 `Application.ExecutablePath` 相对定位，整个 `dist` 可移动/复制。
+- 目标结构：`dist/` 表层只有 `MoominPet.exe`（原生启动器，带姆明图标）+ `使用说明.txt` + `app/`；Electron 运行时、项目文件、settings 全在 `app/` 里。
+- `MoominPet.exe` 由系统自带 .NET Framework 的 `csc.exe` 编译一个几十行 C# 启动器生成（`/target:winexe` 无控制台窗口，`/win32icon` 用 `assets/tray.png` 包成的 ICO），启动 `app/moomin-pet.exe` 后自己退出；用 `Application.ExecutablePath` 相对定位，整个 `dist` 可移动/复制。
 - 组装方式：把 `node_modules/electron/dist` 复制到 `dist/app/`，删 `default_app.asar`，把项目文件放入 `dist/app/resources/app/`，把 `electron.exe` 改名为 `moomin-pet.exe`。
 - 只打包生产依赖 `@esotericsoftware/spine-core` / `spine-webgl`（渲染进程从 `app/resources/app/node_modules` 导入），以及 `APP_FILES` 列出的项目文件和 `config.json`。
 - **不打包 `settings.json`**（用户个人设置），让首次运行自动检测系统语言与默认值；`js/main.js` 用 `isBundled`（`path.resolve(app.getAppPath(),'..','..') === path.dirname(process.execPath)`）判断打包版，把 `settings.json` 放到二级 `app/` 根（与真正 exe 同级），开发版仍放项目根 `APP_ROOT`。
 - **裁剪 `locales/`**：只保留 `en-US.pak`、`en-GB.pak`、`zh-CN.pak`、`zh-TW.pak`（`en-US` 是 Chromium 兜底语言必须留），其余删掉省约 47MB（369M → 322M）。
 - 不引入 electron-builder / electron-packager：国内下载 winCodeSign、nsis 等资源容易失败，直接组装本地运行时 + csc 编译启动器最稳。
-- 改动 `APP_FILES` 清单时要同步考虑 `js/renderer.js` 的 spine 导入路径和 `APP_ROOT` 相对路径；改完 `npm run build` 后应实跑 `dist/Moomin宠物.exe` 验证（注意启动器会立刻退出、子进程独立运行，验证后要清理残留的 `moomin-pet.exe` 进程）。
+- 改动 `APP_FILES` 清单时要同步考虑 `js/renderer.js` 的 spine 导入路径和 `APP_ROOT` 相对路径；改完 `npm run build` 后应实跑 `dist/MoominPet.exe` 验证（注意启动器会立刻退出、子进程独立运行，验证后要清理残留的 `moomin-pet.exe` 进程）。
 
 ---
 

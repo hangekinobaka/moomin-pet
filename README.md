@@ -53,7 +53,7 @@ npm run build
 
 打包后把整个 `dist/` 文件夹分发给用户即可，表层只有：
 
-- `Moomin宠物.exe` —— 双击启动（带姆明图标）
+- `MoominPet.exe` —— 双击启动（带姆明图标）
 - `使用说明.txt` —— 中文操作说明
 - `app/` —— Electron 运行时、程序文件和用户设置（`settings.json`）
 
