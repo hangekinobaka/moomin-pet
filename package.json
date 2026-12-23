@@ -8,7 +8,8 @@
     "electron_mirror": "https://npmmirror.com/mirrors/electron/"
   },
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "build": "node build.js"
   },
   "dependencies": {
     "@esotericsoftware/spine-core": "4.3.14",

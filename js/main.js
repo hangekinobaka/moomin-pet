@@ -78,8 +78,11 @@ function loadConfig() {
 }
 
 // 用户设置单独存放，和开发者用的 config.json 分开；删除 settings.json 即回到默认大小与首次语言检测。
+// 打包版放在二级 app/ 根（与真正的 Electron exe 同级），开发版放在项目根。
 // User settings live apart from developer-facing config.json; deleting settings.json resets size and re-detects language.
-const SETTINGS_PATH = path.join(APP_ROOT, 'settings.json');
+const exeDir = path.dirname(process.execPath);
+const isBundled = path.resolve(app.getAppPath(), '..', '..') === exeDir;
+const SETTINGS_PATH = path.join(isBundled ? exeDir : APP_ROOT, 'settings.json');
 const DEFAULT_SETTINGS = { sizeScale: 1, language: 'en-US', walkSpeedMultiplier: 1, eyeTracking: true };
 const SIZE_SCALE_MIN = 0.5;
 const SIZE_SCALE_MAX = 1.5;

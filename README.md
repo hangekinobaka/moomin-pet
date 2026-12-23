@@ -43,6 +43,22 @@ node node_modules/electron/install.js
 
 设置自动保存到 `settings.json`，下次启动仍然生效。语言只在首次启动时按系统语言选默认值（中文/繁体中文用中文，其他用英文）。如果面板有问题，删除 `settings.json` 即回到默认大小并重新检测语言。
 
+## 打包
+
+一条命令即可打包成免安装分发文件夹（不需要 electron-builder，直接复用本地已安装的 Electron 运行时）：
+
+```bash
+npm run build
+```
+
+打包后把整个 `dist/` 文件夹分发给用户即可，表层只有：
+
+- `Moomin宠物.exe` —— 双击启动（带姆明图标）
+- `使用说明.txt` —— 中文操作说明
+- `app/` —— Electron 运行时、程序文件和用户设置（`settings.json`）
+
+运行效果与 `npm start` 一致。`dist/` 不提交到 git，也不含你的个人设置，首次运行会按系统语言自动初始化。以后改完代码重新执行 `npm run build` 会覆盖 `dist/`。
+
 ## 操作
 
 - 平时：每隔几秒会向左或向右走一小段（第一次固定朝左，之后随机），窗口会真的移动，碰到屏幕边缘会掉头，停下后保持当前朝向
