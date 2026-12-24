@@ -9,7 +9,8 @@
   "walkAnimationScale": 1.8,
   "clickReactionWeights": {
     "hop": 3,
-    "greet": 7
+    "greet": 7,
+    "touch-face": 5
   },
   "hangDrag": {
     "longPressMs": 200,

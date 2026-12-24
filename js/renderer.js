@@ -5,7 +5,7 @@ import * as spine from '../node_modules/@esotericsoftware/spine-webgl/dist/esm/s
 const config = await window.petBridge.getConfig().catch(() => ({
   walkSpeed: 34,
   walkAnimationScale: 1,
-  clickReactionWeights: { hop: 3, greet: 7 },
+  clickReactionWeights: { hop: 3, greet: 7, 'touch-face': 5 },
   hangDrag: {
     longPressMs: 200,
     dragFactor: 1,
@@ -33,7 +33,12 @@ let spineCanvasInstance = null;
 let tightBounds = null;
 let pendingInitialFit = true;
 let walking = false;
-let greeting = false;
+// 面部反应进行中（问候序列 / 摸摸脸）；期间暂停眨眼、眼睛追踪、自动散步和新的点击反应。
+// A face reaction is playing (greeting sequence / touch-face); it pauses blinking, eye tracking, auto walk and new click reactions.
+let faceReaction = false;
+// 面部反应代号；被打断的旧动画稍后还会发 end，用代号避免它误清掉新反应的状态。
+// Face reaction token; an interrupted animation fires end later, so the token keeps it from clearing a newer reaction's state.
+let faceReactionToken = 0;
 let hopRemaining = 0;
 let blinkIn = 3;
 let facingRight = false;
@@ -91,7 +96,7 @@ let walkSpeedMultiplier = Number.isFinite(rawMultiplier) && rawMultiplier > 0 ? 
 const EYE_TRACK_SMOOTH = 12;
 // 主进程已校验 config.json；这里再兜底一次，避免渲染层异常。
 const hang = { ...config.hangDrag };
-const GREET_MIX = 0.12;
+const FACE_MIX = 0.12;
 const WALK_TRANSITION_MIX = 0.12;
 const HOP_DURATION = 0.46;
 const AUTO_WALK_IDLE_MIN = 4;
@@ -366,8 +371,9 @@ function playHang() {
 // otherwise ease back to the setup gaze.
 function updateEyeTracking(delta) {
   if (!eyeTargetBone || !skeleton || !spineCanvasInstance) return;
-  if (greeting) {
-    // 问候动画自己驱动 eye-target，同步状态避免结束后跳变。
+  if (faceReaction) {
+    // 面部动画期间由动画接管眼睛，同步状态避免结束后跳变。
+    // The face animation drives the eyes; sync the state to avoid a jump afterwards.
     eyePoseX = eyeTargetBone.pose.x;
     eyePoseY = eyeTargetBone.pose.y;
     return;
@@ -407,7 +413,7 @@ function cancelAutoWalk() {
 }
 
 function startAutoWalk() {
-  if (!state || walking || greeting || hopRemaining > 0) return;
+  if (!state || walking || faceReaction || hopRemaining > 0) return;
   if (!firstAutoWalkDone) {
     autoWalkDirection = -1;
     firstAutoWalkDone = true;
@@ -434,7 +440,8 @@ function setWalking(enabled) {
   if (!state || walking === enabled) return;
   walking = enabled;
   if (enabled) {
-    greeting = false;
+    faceReaction = false;
+    faceReactionToken++;
     hopRemaining = 0;
     cancelAutoWalk();
     playHang();
@@ -454,8 +461,9 @@ function setWalking(enabled) {
 // 单击问候序列：转身到正面 → hi → 倒放转身回到左侧 → idle。
 // Click greeting: turn to front → hi → play the turn backwards → idle.
 function greet() {
-  if (!state || greeting) return;
-  greeting = true;
+  if (!state || faceReaction) return;
+  faceReaction = true;
+  const token = ++faceReactionToken;
   hopRemaining = 0;
   cancelAutoWalk();
   scheduleAutoWalk();
@@ -466,24 +474,53 @@ function greet() {
   blinkIn = 3;
 
   const turn = state.setAnimation(0, 'turn-left-to-front', false);
-  turn.setMixDuration(GREET_MIX);
+  turn.setMixDuration(FACE_MIX);
 
   const hi = state.addAnimation(0, 'hi', false, 0);
-  hi.setMixDuration(GREET_MIX);
+  hi.setMixDuration(FACE_MIX);
 
   // 4.3 Runtime 的 TrackEntry.reverse 可以原生倒放动画，不需要反向生成关键帧。
   // TrackEntry.reverse in Spine 4.3 plays the animation backwards without generating reversed keys.
   const turnBack = state.addAnimation(0, 'turn-left-to-front', false, 0);
   turnBack.reverse = true;
-  turnBack.setMixDuration(GREET_MIX);
-  // 队列中的短动画可能不触发 complete，这里用 end 清理问候状态。
-  // Queued short entries may not fire complete; use end to reset the greeting state.
+  turnBack.setMixDuration(FACE_MIX);
+  // 队列中的短动画可能不触发 complete，这里用 end 清理面部反应状态。
+  // Queued short entries may not fire complete; use end to reset the face reaction state.
   turnBack.listener = {
-    end: () => { greeting = false; },
+    end: () => { if (token === faceReactionToken) faceReaction = false; },
   };
 
   const idle = state.addAnimation(0, 'idle', true, 0);
-  idle.setMixDuration(GREET_MIX);
+  idle.setMixDuration(FACE_MIX);
+}
+
+// 摸摸脸：播放 touch-face，播完接 idle。
+// Touch the face: play touch-face, then queue idle.
+function touchFace() {
+  if (!state || faceReaction) return;
+  faceReaction = true;
+  const token = ++faceReactionToken;
+  hopRemaining = 0;
+  cancelAutoWalk();
+  scheduleAutoWalk();
+
+  // touch-face 会缩放 eye-l/eye-r 骨骼并把瞳孔换成 eye-touched 附件；
+  // 眨眼在 track 1 写的是同一批属性，叠加会让五官错乱，期间清空并暂停它。
+  // touch-face scales the eye bones and swaps the pupil attachments; blink writes the same
+  // properties on track 1, so clear and pause it to avoid a distorted face.
+  state.setEmptyAnimation(1, 0);
+  blinkIn = 3;
+
+  const touch = state.setAnimation(0, 'touch-face', false);
+  touch.setMixDuration(FACE_MIX);
+  // touch-face 播完由 idle 接管，end 事件用于解除面部反应状态。
+  // idle takes over when touch-face finishes; the end event clears the face reaction state.
+  touch.listener = {
+    end: () => { if (token === faceReactionToken) faceReaction = false; },
+  };
+
+  const idle = state.addAnimation(0, 'idle', true, 0);
+  idle.setMixDuration(FACE_MIX);
 }
 
 // 小跳是渲染层的临时位移，不是 Spine 动画。
@@ -501,7 +538,7 @@ function hop() {
 // Pick a click reaction by weight; add new keys in config.json and a branch here.
 function pickClickReaction() {
   const weights = config.clickReactionWeights || {};
-  const entries = ['hop', 'greet']
+  const entries = ['hop', 'greet', 'touch-face']
     .map((name) => [name, Number(weights[name]) || 0])
     .filter(([, weight]) => weight > 0);
   if (!entries.length) return 'greet';
@@ -516,8 +553,10 @@ function pickClickReaction() {
 }
 
 function playClickReaction() {
-  if (!state || greeting || hopRemaining > 0) return;
-  if (pickClickReaction() === 'hop') hop();
+  if (!state || faceReaction || hopRemaining > 0) return;
+  const reaction = pickClickReaction();
+  if (reaction === 'hop') hop();
+  else if (reaction === 'touch-face') touchFace();
   else greet();
 }
 
@@ -583,7 +622,7 @@ const app = {
   update(_spineCanvas, delta) {
     if (!skeleton || !state) return;
 
-    if (!greeting) {
+    if (!faceReaction) {
       blinkIn -= delta;
       if (blinkIn <= 0) {
         state.setAnimation(1, 'blink', false);
@@ -599,9 +638,9 @@ const app = {
       skeleton.y = 0;
     }
 
-    // 平时随机短时间走动；拖拽、问候、小跳期间不打扰。
-    // Idle wandering; never interrupt dragging, greeting, or hopping.
-    if (!walking && !greeting && hopRemaining <= 0) {
+    // 平时随机短时间走动；拖拽、面部反应、小跳期间不打扰。
+    // Idle wandering; never interrupt dragging, face reactions, or hopping.
+    if (!walking && !faceReaction && hopRemaining <= 0) {
       if (autoWalkActive) {
         // 等 start-walk 播完再真正移动窗口。
         // Wait for start-walk before moving the window.

@@ -228,13 +228,14 @@ skeleton.scaleY = 1;
   - `addAnimation` 必须显式传 `startWalkDuration` 并用 `setMixDuration(mix, delay)` 固定 delay，否则默认 mix 会吃掉 delay，导致 `start-walk` 只播一小段
   - 单击（未拖拽）随机触发：
     - `hop`：小跳 + 眨眼（渲染层临时位移，不是 Spine 动画）
-    - 其余 70%：问候序列
+    - `touch-face`：摸摸脸（Spine 动画，播完接 `idle`）
+    - `greet`：问候序列
       1. `turn-left-to-front`
       2. `hi`
       3. `turn-left-to-front` 倒放
       4. `idle`
   - 点击比例在 `config.json` 的 `clickReactionWeights` 里配置，使用权重而非概率，自动归一化。
-  - 当前只有 `hop` 和 `greet` 两个点击反应；新增反应要同时加权重项和 `pickClickReaction()` 分支。
+  - 当前点击反应有 `hop`、`greet`、`touch-face` 三个；新增反应要同时加权重项和 `pickClickReaction()` 分支。
 - 用户可调参数：
   - `walkSpeed`：自动散步速度（像素/秒），由 `config.walkSpeed` 读取，不再有硬编码常量。
   - `walkSpeedMultiplier`：设置面板里的行走速度倍数（0.25–1.75，默认 1），存 `settings.json`。它作用于**窗口位移**，也参与动画播放速度。
@@ -252,14 +253,18 @@ skeleton.scaleY = 1;
   - 面板调倍数时主进程发 `pet:walk-speed-changed`，渲染层用 `applyWalkTimeScale()` 遍历 track 0 当前及排队条目即时生效；`config.walkAnimationScale` 只在启动时读取（改后需 reload/重启）；idle/blink/greet 不缩放
   - 主进程把窗口限制在 `workArea` 内，碰到左右边缘发 `pet:edge`，渲染层掉头并更新 `facingRight`
   - 停下后保持当前朝向，不强制回左
-  - 拖拽、问候、小跳期间不启动自动散步；这些交互会取消当前自动散步并重新计时
+  - 拖拽、面部反应（问候 / 摸摸脸）、小跳期间不启动自动散步；这些交互会取消当前自动散步并重新计时
   - 自动散步用 `pet:move` 而不是 `pet:drag`，这样鼠标穿透时仍能移动
   - 相关常量/配置：`AUTO_WALK_IDLE_MIN/MAX`、`AUTO_WALK_DURATION_MIN/MAX`、`config.walkSpeed`、`config.walkAnimationScale`、`settings.walkSpeedMultiplier`、`AUTO_MOVE_MIN_STEP`
 - track 1：`blink`
   - 定时器每 3–7 秒播放
-  - 问候序列开始时用 `setEmptyAnimation(1, 0)` 清空，并在 `greeting` 期间暂停计时；否则 blink 的眼睛缩放/位移会叠到 `turn`/`hi` 的五官上，导致脸歪。
+  - 问候序列和摸摸脸开始时用 `setEmptyAnimation(1, 0)` 清空，并在 `faceReaction` 期间暂停计时；否则 blink 的眼睛缩放/位移会叠到 `turn`/`hi`/`touch-face` 的五官上，导致脸歪。
+    - `touch-face` 会缩放 `eye-l`/`eye-r` 骨骼并把 `pupil-l/r` 换成 `eye-touched-l/r` 附件，和 `blink` 写的是同一批属性，两者叠加必然错乱，所以必须清空 track 1。
 - 倒放使用 Spine 4.3 的 `TrackEntry.reverse = true`，不要手写反向关键帧。
-- 队列中的短动画可能不触发 `complete`，用 `end` 事件重置 `greeting` 标志。
+- 队列中的短动画可能不触发 `complete`，用 `end` 事件重置 `faceReaction` 标志。
+  - `touch-face` 播完由 `idle` 接管时，事件顺序是 `idle:start` → `touch-face:end`，所以 `end` 挂在 `touch-face` 条目上最稳。
+  - 被打断的动画稍后还会发 `end`，用 `faceReactionToken` 代号判断，避免旧动画的 `end` 误清掉新反应的状态（`setWalking(true)` 也要递增代号）。
+- 面部反应（问候 / 摸摸脸）期间暂停眨眼计时、眼睛追踪、自动散步和新的点击反应，统一用 `faceReaction` 标志判断。
 - 问候序列中每段 mix 用 `entry.setMixDuration(0.12)`，不要只改 `mixDuration` 字段，否则 delay 不会重算。
 - `stateData.defaultMix = 0.22`
 
@@ -276,7 +281,7 @@ updateEyeTracking(delta);
 skeleton.updateWorldTransform(spine.Physics.update);
 ```
 
-`updateEyeTracking` 必须在 `state.apply` 之后、`updateWorldTransform` 之前：问候动画里有 `eye-target` 关键帧，所以 `greeting` 期间跳过追踪、把平滑状态同步为当前 pose；其他动画（idle/walk）没有 `eye-target` 关键帧，不会重置 pose。
+`updateEyeTracking` 必须在 `state.apply` 之后、`updateWorldTransform` 之前：问候动画里有 `eye-target` 关键帧，所以 `faceReaction` 期间跳过追踪、把平滑状态同步为当前 pose；其他动画（idle/walk/`touch-face`）没有 `eye-target` 关键帧，不会重置 pose。
 
 ### 眼睛追踪鼠标（eye-target）
 
@@ -370,7 +375,7 @@ npm start
 - 姆明正常显示，无白底
 - 窗口贴合角色，四周只有很小边距
 - 拖拽：窗口 1:1 跟手，不放大、不漂移、任务栏不闪
-- 单击：小跳 + 眨眼
+- 单击：小跳 + 眨眼 / 摸摸脸（`touch-face`）/ 问候序列
 - 右键：菜单正常
 - 托盘图标：左键/右键弹出菜单
 - 右键或托盘「设置…」：面板打开，拖动滑块姆明实时变大/变小，窗口保持中心不跳到右下角；重开面板保留上次大小，「恢复默认」回到 100%

@@ -42,7 +42,7 @@ const MIME_TYPES = {
 const DEFAULT_CONFIG = {
   walkSpeed: 34,
   walkAnimationScale: 1,
-  clickReactionWeights: { hop: 3, greet: 7 },
+  clickReactionWeights: { hop: 3, greet: 7, 'touch-face': 5 },
   hangDrag: {
     longPressMs: 200,
     dragFactor: 1,
