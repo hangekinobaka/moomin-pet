@@ -2,12 +2,23 @@
   "_notes": {
     "walkSpeed": "自动散步时的窗口移动速度，单位：像素/秒。",
     "walkAnimationScale": "走路动画（start-walk / walk）的播放速度系数，只影响动画不影响窗口位移。1 为正常，大于 1 加快，小于 1 减慢；会再乘以设置面板里的行走速度倍数。",
-    "clickReactionWeights": "点击反应的权重，数值越大越常出现；比例会自动归一化，不需要加起来等于 1。"
+    "clickReactionWeights": "点击反应的权重，数值越大越常出现；比例会自动归一化，不需要加起来等于 1。",
+    "hangDrag": "拖拽悬挂手感（改完用托盘「重新加载」或重启生效）。长按 longPressMs 毫秒后直接拖动 hang_pivot，窗口仍 1:1 跟手；dragFactor 是拖动 hang_pivot 的倍率；physics* 同时作用于 hang_pivot2 与四肢 IK 的物理约束；maxZoomOut 控制摆动过大时相机最多拉远的比例以避免裁剪。"
   },
   "walkSpeed": 85,
   "walkAnimationScale": 1.8,
   "clickReactionWeights": {
     "hop": 3,
     "greet": 7
+  },
+  "hangDrag": {
+    "longPressMs": 200,
+    "dragFactor": 1,
+    "physicsStrength": 25,
+    "physicsDamping": 0.93,
+    "physicsInertia": 0.5,
+    "physicsGravity": 0,
+    "physicsMass": 1.2,
+    "maxZoomOut": 0.3
   }
 }

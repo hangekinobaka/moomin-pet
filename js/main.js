@@ -38,10 +38,36 @@ const DEFAULT_CONFIG = {
   walkSpeed: 34,
   walkAnimationScale: 1,
   clickReactionWeights: { hop: 3, greet: 7 },
+  hangDrag: {
+    longPressMs: 200,
+    dragFactor: 1,
+    physicsStrength: 25,
+    physicsDamping: 0.93,
+    physicsInertia: 0.5,
+    physicsGravity: 0,
+    physicsMass: 1.2,
+    maxZoomOut: 0.3,
+  },
+};
+
+// 每个手感参数允许的范围；缺字段或非法值回退到 DEFAULT_CONFIG.hangDrag。
+const HANG_DRAG_LIMITS = {
+  longPressMs: [50, 1000],
+  dragFactor: [0.2, 2],
+  physicsStrength: [1, 200],
+  physicsDamping: [0.5, 0.995],
+  physicsInertia: [0, 2],
+  physicsGravity: [-20, 20],
+  physicsMass: [0.2, 5],
+  maxZoomOut: [0, 0.4],
 };
 
 function loadConfig() {
-  const config = { ...DEFAULT_CONFIG, clickReactionWeights: { ...DEFAULT_CONFIG.clickReactionWeights } };
+  const config = {
+    ...DEFAULT_CONFIG,
+    clickReactionWeights: { ...DEFAULT_CONFIG.clickReactionWeights },
+    hangDrag: { ...DEFAULT_CONFIG.hangDrag },
+  };
   const configPath = path.join(APP_ROOT, 'config.json');
   try {
     if (!fs.existsSync(configPath)) return config;
@@ -69,6 +95,14 @@ function loadConfig() {
       }
       if (Object.keys(weights).length) config.clickReactionWeights = weights;
       else config.clickReactionWeights = { ...DEFAULT_CONFIG.clickReactionWeights };
+    }
+
+    const hangDrag = raw.hangDrag && typeof raw.hangDrag === 'object' ? raw.hangDrag : {};
+    for (const [key, [min, max]] of Object.entries(HANG_DRAG_LIMITS)) {
+      const value = hangDrag[key];
+      config.hangDrag[key] = Number.isFinite(value)
+        ? Math.min(max, Math.max(min, value))
+        : DEFAULT_CONFIG.hangDrag[key];
     }
     return config;
   } catch (error) {

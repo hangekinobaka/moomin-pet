@@ -6,6 +6,16 @@ const config = await window.petBridge.getConfig().catch(() => ({
   walkSpeed: 34,
   walkAnimationScale: 1,
   clickReactionWeights: { hop: 3, greet: 7 },
+  hangDrag: {
+    longPressMs: 200,
+    dragFactor: 1,
+    physicsStrength: 25,
+    physicsDamping: 0.93,
+    physicsInertia: 0.5,
+    physicsGravity: 0,
+    physicsMass: 1.2,
+    maxZoomOut: 0.3,
+  },
 }));
 const settings = await window.petBridge.getSettings().catch(() => ({ walkSpeedMultiplier: 1, eyeTracking: true }));
 
@@ -39,9 +49,23 @@ let cursorX = 0;
 let cursorY = 0;
 let cursorValid = false;
 let eyeTrackingEnabled = settings && settings.eyeTracking !== false;
+let hangPivotBone = null;
+let hangPivotSetupX = 0;
+let hangPivotSetupY = 0;
+let hangPivotDragX = 0;
+let hangPivotDragY = 0;
+let hangPanX = 0;
+let hangPanY = 0;
+const physicsConstraints = [];
+let baseCameraX = 0;
+let baseCameraY = 0;
+let baseZoom = 1;
 const rawMultiplier = Number(settings && settings.walkSpeedMultiplier);
 let walkSpeedMultiplier = Number.isFinite(rawMultiplier) && rawMultiplier > 0 ? rawMultiplier : 1;
 const EYE_TRACK_SMOOTH = 12;
+const HANG_CAMERA_SMOOTH = 20;
+// 主进程已校验 config.json；这里再兜底一次，避免渲染层异常。
+const hang = { ...config.hangDrag };
 const GREET_MIX = 0.12;
 const WALK_TRANSITION_MIX = 0.12;
 const HOP_DURATION = 0.46;
@@ -60,22 +84,23 @@ function showError(message) {
 
 // 用可见附件的顶点算包围盒；skeleton.data.bounds 包含 IK 控制骨，范围比角色本身大很多。
 // Use visible attachment vertices instead of skeleton.data.bounds, which includes IK helper bones.
+const worldVerticesScratch = new Float32Array(8192);
+
 function computeTightBounds(skel) {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  const world = new Float32Array(8192);
 
   for (const slot of skel.slots) {
     const attachment = slot.pose.getAttachment();
     if (!attachment || !attachment.worldVerticesLength) continue;
     const count = attachment.worldVerticesLength;
-    if (count > world.length) continue;
-    attachment.computeWorldVertices(skel, slot, 0, count, world, 0, 2);
+    if (count > worldVerticesScratch.length) continue;
+    attachment.computeWorldVertices(skel, slot, 0, count, worldVerticesScratch, 0, 2);
     for (let i = 0; i < count; i += 2) {
-      const x = world[i];
-      const y = world[i + 1];
+      const x = worldVerticesScratch[i];
+      const y = worldVerticesScratch[i + 1];
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
       minX = Math.min(minX, x);
       minY = Math.min(minY, y);
@@ -95,8 +120,11 @@ function fitCamera(app) {
   const bounds = tightBounds || skeleton.data;
   const camera = app.renderer.camera;
   const padding = 1.03;
-  camera.zoom = Math.max(bounds.width / camera.viewportWidth, bounds.height / camera.viewportHeight) * padding;
-  camera.position.set(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);
+  baseZoom = Math.max(bounds.width / camera.viewportWidth, bounds.height / camera.viewportHeight) * padding;
+  camera.zoom = baseZoom;
+  baseCameraX = bounds.x + bounds.width / 2;
+  baseCameraY = bounds.y + bounds.height / 2;
+  camera.position.set(baseCameraX, baseCameraY, 0);
   camera.update();
 }
 
@@ -151,6 +179,114 @@ function playWalkStop() {
   stop.setMixDuration(WALK_TRANSITION_MIX);
   const idle = state.addAnimation(0, 'idle', true, startWalkDuration);
   idle.setMixDuration(WALK_TRANSITION_MIX, startWalkDuration);
+}
+
+// 拖拽悬挂：直接按鼠标位移在骨架坐标里拖动 hang_pivot，
+// 让 hang_pivot2 的旋转物理和四肢 IK 的 x/y 物理都由真实位移驱动（和 Spine 编辑器一致）。
+// 相机随后反向补偿同样的位移，因此窗口仍能 1:1 跟手、不会双倍移动。
+// Drag hang_pivot directly in skeleton space so both hang_pivot2 and limb IK physics react
+// to real bone movement; the camera compensates to keep the window 1:1 with the cursor.
+function applyHangDrag(dx, dy) {
+  if (!hangPivotBone || !skeleton || !spineCanvasInstance) return;
+  const zoom = spineCanvasInstance.renderer.camera.zoom || 1;
+  const worldDx = dx * zoom * skeleton.scaleX * hang.dragFactor;
+  const worldDy = -dy * zoom * hang.dragFactor;
+  hangPivotDragX += worldDx;
+  hangPivotDragY += worldDy;
+}
+
+// 每帧写入 hang_pivot 的拖拽位移与可调物理参数；
+// 必须在 state.apply 之后、updateWorldTransform 之前执行，避免被动画重置且让物理当帧生效。
+// Write hang_pivot drag offset and configurable physics parameters after state.apply.
+function updateHangPivot() {
+  if (hangPivotBone) {
+    hangPivotBone.pose.setPosition(hangPivotSetupX + hangPivotDragX, hangPivotSetupY + hangPivotDragY);
+  }
+  for (const constraint of physicsConstraints) {
+    // hang_idle 只给物理约束写 mix，其余参数可由 config.json 的 hangDrag 覆盖。
+    const pose = constraint.pose;
+    pose.strength = hang.physicsStrength;
+    pose.damping = hang.physicsDamping;
+    pose.inertia = hang.physicsInertia;
+    pose.gravity = hang.physicsGravity;
+    pose.massInverse = 1 / hang.physicsMass;
+  }
+}
+
+// 松手或重新挂载时归零 hang_pivot 位移与相机补偿，并清空所有物理状态；
+// hang_pivot 和相机同时复位，视觉位置不变，不会把复位误当成一次剧烈甩动。
+// Reset hang_pivot and camera compensation together, clearing all physics state.
+function resetHangState() {
+  hangPivotDragX = 0;
+  hangPivotDragY = 0;
+  hangPanX = 0;
+  hangPanY = 0;
+  for (const constraint of physicsConstraints) {
+    if (skeleton) constraint.reset(skeleton);
+  }
+  if (spineCanvasInstance) {
+    const camera = spineCanvasInstance.renderer.camera;
+    camera.zoom = baseZoom;
+    camera.position.set(baseCameraX, baseCameraY, 0);
+    camera.update();
+  }
+}
+
+// 窗口按 idle 姿势贴合角色，甩动幅度大时身体会超出窗口被裁剪。
+// 相机先补偿 hang_pivot 的拖拽位移，再按需轻微拉远/平移镜头（不改窗口尺寸）。
+// Compensate hang_pivot drag in the camera, then zoom out and pan only when needed to avoid clipping.
+function updateHangCamera(delta) {
+  if (!spineCanvasInstance || !skeleton) return;
+  const camera = spineCanvasInstance.renderer.camera;
+  const bounds = computeTightBounds(skeleton);
+  if (bounds.width <= 0 || bounds.height <= 0) return;
+
+  const alpha = 1 - Math.exp(-HANG_CAMERA_SMOOTH * delta);
+  // Spine 的 camera.zoom 越大表示可见世界范围越大（角色越小）。
+  const neededZoom = Math.max(
+    (bounds.width * 1.03) / canvas.clientWidth,
+    (bounds.height * 1.03) / canvas.clientHeight
+  );
+  const maxZoom = baseZoom * (1 + hang.maxZoomOut);
+  const goalZoom = Math.min(maxZoom, Math.max(baseZoom, neededZoom));
+  let nextZoom = camera.zoom + (goalZoom - camera.zoom) * alpha;
+  if (nextZoom < neededZoom) nextZoom = Math.min(maxZoom, neededZoom);
+  camera.zoom = nextZoom;
+
+  const halfW = (camera.zoom * canvas.clientWidth) / 2;
+  const halfH = (camera.zoom * canvas.clientHeight) / 2;
+  // 挂点补偿后的基准中心；hangPan 只表示因摆动超出而额外需要的平移。
+  const compBaseX = baseCameraX + hangPivotDragX;
+  const compBaseY = baseCameraY + hangPivotDragY;
+  let goalX = compBaseX;
+  let goalY = compBaseY;
+  if (bounds.x < goalX - halfW) goalX = bounds.x + halfW;
+  if (bounds.x + bounds.width > goalX + halfW) goalX = bounds.x + bounds.width - halfW;
+  if (bounds.y < goalY - halfH) goalY = bounds.y + halfH;
+  if (bounds.y + bounds.height > goalY + halfH) goalY = bounds.y + bounds.height - halfH;
+
+  const currentX = compBaseX + hangPanX;
+  const currentY = compBaseY + hangPanY;
+  let nextX = currentX + (goalX - currentX) * alpha;
+  let nextY = currentY + (goalY - currentY) * alpha;
+  // 平滑跟随来不及时直接贴到可视边界，保证摆动时身体不会被窗口裁掉。
+  if (bounds.x < nextX - halfW) nextX = bounds.x + halfW;
+  if (bounds.x + bounds.width > nextX + halfW) nextX = bounds.x + bounds.width - halfW;
+  if (bounds.y < nextY - halfH) nextY = bounds.y + halfH;
+  if (bounds.y + bounds.height > nextY + halfH) nextY = bounds.y + bounds.height - halfH;
+  hangPanX = nextX - compBaseX;
+  hangPanY = nextY - compBaseY;
+  camera.position.set(nextX, nextY, 0);
+  camera.update();
+}
+
+// 拖拽时播放 hang_idle，开启身体与四肢的物理混合。
+// Play hang_idle during drag to activate body and limb physics mix.
+function playHang() {
+  if (!state) return;
+  resetHangState();
+  const hangEntry = state.setAnimation(0, 'hang_idle', true);
+  hangEntry.setMixDuration(WALK_TRANSITION_MIX);
 }
 
 // 眼睛追踪：把 eye-target 移到鼠标世界坐标，IK 子骨 target-eye-l/r 驱动瞳孔。
@@ -228,11 +364,14 @@ function setWalking(enabled) {
     greeting = false;
     hopRemaining = 0;
     cancelAutoWalk();
+    playHang();
   } else {
+    // 一放手立即回 idle，同时归零 hang_pivot 位移、相机补偿与物理状态。
+    resetHangState();
+    const idle = state.setAnimation(0, 'idle', true);
+    idle.setMixDuration(WALK_TRANSITION_MIX);
     scheduleAutoWalk();
   }
-  if (enabled) playWalkStart();
-  else playWalkStop();
 }
 
 // 单击问候序列：转身到正面 → hi → 倒放转身回到左侧 → idle。
@@ -336,6 +475,14 @@ const app = {
         eyePoseX = eyeTargetBone.pose.x;
         eyePoseY = eyeTargetBone.pose.y;
       }
+      hangPivotBone = skeleton.findBone('hang_pivot');
+      if (hangPivotBone) {
+        hangPivotSetupX = hangPivotBone.data.setupPose.x;
+        hangPivotSetupY = hangPivotBone.data.setupPose.y;
+      }
+      for (const constraint of skeleton.constraints) {
+        if (constraint instanceof spine.PhysicsConstraint) physicsConstraints.push(constraint);
+      }
       scheduleAutoWalk();
 
       const scale = Math.min(TARGET_HEIGHT / tightBounds.height, MAX_WIDTH / tightBounds.width);
@@ -405,9 +552,11 @@ const app = {
     skeleton.scaleX = facingRight ? -1 : 1;
     skeleton.scaleY = 1;
     skeleton.x = facingRight ? boundsCenterX * 2 : 0;
-    // 在 state.apply 之后、世界变换之前覆盖 eye-target，避免被动画重置且让 IK 当帧生效。
+    // 在 state.apply 之后、世界变换之前覆盖 eye-target 与 hang_pivot，避免被动画重置且让物理/IK 当帧生效。
     updateEyeTracking(delta);
+    updateHangPivot();
     skeleton.updateWorldTransform(spine.Physics.update);
+    updateHangCamera(delta);
   },
 
   render(spineCanvas) {
@@ -488,6 +637,7 @@ let dragDistance = 0;
 let pendingDx = 0;
 let pendingDy = 0;
 let dragFrame = 0;
+let longPressTimer = 0;
 
 function flushDrag() {
   dragFrame = 0;
@@ -497,11 +647,32 @@ function flushDrag() {
   pendingDy = 0;
 }
 
+function clearLongPress() {
+  if (longPressTimer) {
+    clearTimeout(longPressTimer);
+    longPressTimer = 0;
+  }
+}
+
+// 长按直接进入悬挂拖拽状态，不需要先移动；松手时不算单击。
+// A long press activates hang dragging without movement and is not treated as a click.
+function startDrag() {
+  if (moved) return;
+  clearLongPress();
+  moved = true;
+  setWalking(true);
+}
+
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   dragging = true;
   moved = false;
   dragDistance = 0;
+  clearLongPress();
+  longPressTimer = setTimeout(() => {
+    longPressTimer = 0;
+    if (dragging) startDrag();
+  }, hang.longPressMs);
   canvas.setPointerCapture(event.pointerId);
 });
 
@@ -514,21 +685,25 @@ canvas.addEventListener('pointermove', (event) => {
   const dx = Math.abs(rawDx) >= 1 ? rawDx : 0;
   const dy = Math.abs(rawDy) >= 1 ? rawDy : 0;
   if (!dx && !dy) return;
-  dragDistance += Math.abs(dx) + Math.abs(dy);
-  if (dragDistance <= 4) return;
-  moved = true;
-  setWalking(true);
+  if (!moved) {
+    dragDistance += Math.abs(dx) + Math.abs(dy);
+    // 长按已激活则跳过 4px 起步阈值；快速拖动仍按原阈值立即进入拖拽。
+    if (dragDistance <= 4) return;
+    startDrag();
+  }
   pendingDx += dx;
   pendingDy += dy;
+  applyHangDrag(dx, dy);
   if (!dragFrame) dragFrame = requestAnimationFrame(flushDrag);
 });
 
 function endDrag() {
   if (!dragging) return;
   dragging = false;
+  clearLongPress();
   flushDrag();
-  setWalking(false);
-  if (!moved) playClickReaction();
+  if (moved) setWalking(false);
+  else playClickReaction();
 }
 
 canvas.addEventListener('pointerup', (event) => {
