@@ -3,7 +3,7 @@
     "walkSpeed": "自动散步时的窗口移动速度，单位：像素/秒。",
     "walkAnimationScale": "走路动画（start-walk / walk）的播放速度系数，只影响动画不影响窗口位移。1 为正常，大于 1 加快，小于 1 减慢；会再乘以设置面板里的行走速度倍数。",
     "clickReactionWeights": "点击反应的权重，数值越大越常出现；比例会自动归一化，不需要加起来等于 1。",
-    "hangDrag": "拖拽悬挂手感（改完用托盘「重新加载」或重启生效）。长按 longPressMs 毫秒后直接拖动 hang_pivot，窗口仍 1:1 跟手；dragFactor 是拖动 hang_pivot 的倍率；physics* 同时作用于 hang_pivot2 与四肢 IK 的物理约束；maxZoomOut 控制摆动过大时相机最多拉远的比例以避免裁剪。"
+    "hangDrag": "拖拽悬挂手感（改完用托盘「重新加载」或重启生效）。长按 longPressMs 毫秒后可见区域铺满屏幕并拖动 hang_pivot，松手后缩回贴身大小；dragFactor 是拖动 hang_pivot 的倍率；lift 是拎起时的抬高量、gravity 是下坠重力、bounce 是落地回弹、liftSmooth 是抬起速度；releaseFade 是松手后悬挂物理收势的时长（秒），0 表示瞬间回正；physics* 同时作用于 hang_pivot2 与四肢 IK 的物理约束。"
   },
   "walkSpeed": 85,
   "walkAnimationScale": 1.8,
@@ -14,11 +14,15 @@
   "hangDrag": {
     "longPressMs": 200,
     "dragFactor": 1,
+    "lift": 16,
+    "gravity": 700,
+    "bounce": 0.25,
+    "liftSmooth": 12,
+    "releaseFade": 0.25,
     "physicsStrength": 25,
     "physicsDamping": 0.93,
     "physicsInertia": 0.5,
     "physicsGravity": 0,
-    "physicsMass": 1.2,
-    "maxZoomOut": 0.3
+    "physicsMass": 1.2
   }
 }

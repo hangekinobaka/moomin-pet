@@ -21,6 +21,11 @@ let clickThrough = false;
 let hidden = false;
 let cursorTimer = null;
 let lastCursor = null;
+let dragMode = false;
+// 窗口本身固定为整屏且从不 resize/move；用 setShape 裁剪出可见且可交互的贴身区域。
+let displayBounds = null;
+let petBounds = null;
+let lastShapeRect = null;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -41,12 +46,16 @@ const DEFAULT_CONFIG = {
   hangDrag: {
     longPressMs: 200,
     dragFactor: 1,
+    lift: 16,
+    gravity: 700,
+    bounce: 0.25,
+    liftSmooth: 12,
+    releaseFade: 0.25,
     physicsStrength: 25,
     physicsDamping: 0.93,
     physicsInertia: 0.5,
     physicsGravity: 0,
     physicsMass: 1.2,
-    maxZoomOut: 0.3,
   },
 };
 
@@ -54,12 +63,16 @@ const DEFAULT_CONFIG = {
 const HANG_DRAG_LIMITS = {
   longPressMs: [50, 1000],
   dragFactor: [0.2, 2],
+  lift: [0, 120],
+  gravity: [100, 4000],
+  bounce: [0, 0.8],
+  liftSmooth: [1, 40],
+  releaseFade: [0, 1],
   physicsStrength: [1, 200],
   physicsDamping: [0.5, 0.995],
   physicsInertia: [0, 2],
   physicsGravity: [-20, 20],
   physicsMass: [0.2, 5],
-  maxZoomOut: [0, 0.4],
 };
 
 function loadConfig() {
@@ -256,12 +269,53 @@ function registerProtocol() {
   });
 }
 
+// 用 setShape 控制窗口中真正绘制并接收鼠标的区域，窗口尺寸/位置恒定不变，
+// 因此拖拽展开与缩回都不会触发 Windows 透明窗口 resize 的闪烁。
+// setShape rects 是相对窗口左上角（这里窗口与 displayBounds 重合）的 DIP 坐标。
+function setPetShape(rect, fullscreen = false) {
+  if (!win || win.isDestroyed() || !displayBounds) return;
+  const bounds = win.getBounds();
+  const content = win.getContentBounds();
+  const width = Math.max(1, Math.round(rect.width));
+  const height = Math.max(1, Math.round(rect.height));
+  const shape = fullscreen
+    ? { ...content }
+    : {
+        x: Math.min(Math.max(Math.round(rect.x), content.x), content.x + content.width - width),
+        y: Math.min(Math.max(Math.round(rect.y), content.y), content.y + content.height - height),
+        width,
+        height,
+      };
+  const local = {
+    x: Math.round(shape.x - bounds.x),
+    y: Math.round(shape.y - bounds.y),
+    width: shape.width,
+    height: shape.height,
+  };
+  if (lastShapeRect && lastShapeRect.x === local.x && lastShapeRect.y === local.y
+    && lastShapeRect.width === local.width && lastShapeRect.height === local.height) return;
+  lastShapeRect = local;
+  petBounds = shape;
+  dragMode = fullscreen;
+  win.setShape([local]);
+  win.webContents.send('pet:shape', {
+    display: content,
+    content,
+    bounds: petBounds,
+    // 宠物自身尺寸（已乘 sizeScale），拖拽放开 shape 时也能知道收回来该多大。
+    size: { width: windowWidth, height: windowHeight },
+    fullscreen,
+  });
+}
+
 function resetPosition() {
   const area = screen.getPrimaryDisplay().workArea;
-  win.setPosition(
-    area.x + area.width - windowWidth - 24,
-    area.y + area.height - windowHeight - 24
-  );
+  setPetShape({
+    x: area.x + area.width - windowWidth - 24,
+    y: area.y + area.height - windowHeight - 24,
+    width: windowWidth,
+    height: windowHeight,
+  });
 }
 
 function buildMenu() {
@@ -314,7 +368,14 @@ function setHidden(value) {
   hidden = value;
   if (!win || win.isDestroyed()) return;
   if (hidden) win.hide();
-  else win.show();
+  else {
+    win.show();
+    // 某些 Windows 版本 show() 会重置窗口区域，重新应用当前 shape。
+    if (petBounds) {
+      lastShapeRect = null;
+      setPetShape(petBounds, dragMode);
+    }
+  }
 }
 
 function buildTrayMenu() {
@@ -377,7 +438,7 @@ function startCursorTracking() {
   cursorTimer = setInterval(() => {
     if (!win || win.isDestroyed() || hidden || !settings.eyeTracking) return;
     const point = screen.getCursorScreenPoint();
-    const bounds = win.getBounds();
+    const bounds = win.getContentBounds();
     const x = Math.round(point.x - bounds.x);
     const y = Math.round(point.y - bounds.y);
     if (lastCursor && lastCursor.x === x && lastCursor.y === y) return;
@@ -387,9 +448,14 @@ function startCursorTracking() {
 }
 
 function createWindow() {
+  // 窗口固定覆盖主显示器工作区，之后永不 resize/move；setShape 负责裁出贴身区域。
+  const area = screen.getPrimaryDisplay().workArea;
+  displayBounds = { ...area };
   win = new BrowserWindow({
-    width: windowWidth,
-    height: windowHeight,
+    x: displayBounds.x,
+    y: displayBounds.y,
+    width: displayBounds.width,
+    height: displayBounds.height,
     transparent: true,
     frame: false,
     resizable: false,
@@ -399,6 +465,9 @@ function createWindow() {
     thickFrame: false,
     alwaysOnTop: true,
     hasShadow: false,
+    // 窗口是整屏大小的透明层，任务栏不再显示它（托盘图标是唯一入口）。
+    // The window is a fullscreen transparent layer; keep it out of the taskbar.
+    skipTaskbar: true,
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(APP_ROOT, 'js', 'preload.js'),
@@ -454,24 +523,20 @@ function openSettings() {
 // 用户缩放：保持窗口中心，显式改尺寸并通知渲染层重新适配相机。
 // 普通 resize 事件不重算 zoom，避免拖拽放大；这里只在用户主动改大小时触发。
 function applySizeScale() {
-  if (!win || win.isDestroyed() || !baseSize) return;
+  if (!win || win.isDestroyed() || !baseSize || dragMode) return;
   const width = Math.max(1, Math.round(baseSize.width * settings.sizeScale));
   const height = Math.max(1, Math.round(baseSize.height * settings.sizeScale));
   if (width === windowWidth && height === windowHeight) return;
 
-  const bounds = win.getBounds();
-  const centerX = bounds.x + bounds.width / 2;
-  const centerY = bounds.y + bounds.height / 2;
+  const centerX = (petBounds || displayBounds).x + (petBounds || displayBounds).width / 2;
+  const centerY = (petBounds || displayBounds).y + (petBounds || displayBounds).height / 2;
+  windowWidth = width;
+  windowHeight = height;
 
-  win.setContentSize(width, height);
-  const actual = win.getBounds();
-  windowWidth = actual.width;
-  windowHeight = actual.height;
-
-  const area = screen.getDisplayMatching(bounds).workArea;
-  const x = Math.min(Math.max(Math.round(centerX - actual.width / 2), area.x), area.x + area.width - actual.width);
-  const y = Math.min(Math.max(Math.round(centerY - actual.height / 2), area.y), area.y + area.height - actual.height);
-  win.setBounds({ x, y, width: actual.width, height: actual.height });
+  const area = screen.getDisplayMatching({ x: centerX, y: centerY, width: 1, height: 1 }).workArea;
+  const x = Math.min(Math.max(Math.round(centerX - width / 2), area.x), area.x + area.width - width);
+  const y = Math.min(Math.max(Math.round(centerY - height / 2), area.y), area.y + area.height - height);
+  setPetShape({ x, y, width, height });
   win.webContents.send('pet:size-changed');
 }
 
@@ -492,26 +557,48 @@ app.on('will-quit', () => {
 
 ipcMain.handle('pet:get-config', () => loadConfig());
 
+// 拖拽开始：只放开 setShape 到整个显示器，窗口本身不变，相机 zoom 不变，完全没有 resize 闪烁。
+// 返回展开前后的贴身 bounds，渲染层据此保持挂点的屏幕坐标不跳变。
+ipcMain.handle('pet:begin-drag-mode', () => {
+  if (!win || win.isDestroyed() || !petBounds) return null;
+  const old = { ...petBounds };
+  setPetShape(displayBounds, true);
+  return { old, now: { ...petBounds }, display: win.getContentBounds() };
+});
+
+// 拖拽结束：恢复贴身 shape，并按挂点当前屏幕位置定位，使缩小瞬间角色屏幕位置不跳变。
+ipcMain.handle('pet:end-drag-mode', (_event, anchorX, anchorY, pivotOffsetX, pivotOffsetY) => {
+  if (!win || win.isDestroyed()) return null;
+  const width = baseSize ? Math.max(1, Math.round(baseSize.width * settings.sizeScale)) : windowWidth;
+  const height = baseSize ? Math.max(1, Math.round(baseSize.height * settings.sizeScale)) : windowHeight;
+  windowWidth = width;
+  windowHeight = height;
+  setPetShape({
+    x: anchorX - pivotOffsetX,
+    y: anchorY - pivotOffsetY,
+    width,
+    height,
+  });
+  return { now: { ...petBounds } };
+});
+
 ipcMain.on('pet:drag', (_event, dx, dy) => {
-  if (!win || win.isDestroyed() || clickThrough) return;
-  const [x, y] = win.getPosition();
-  const nextX = Math.round(x + dx);
-  const nextY = Math.round(y + dy);
-  if (nextX === x && nextY === y) return;
-  // 用 setBounds 在移动时同时固定尺寸；高 DPI 下单独 setPosition 每次可能让窗口增大 1-2px。
-  // Pin size while moving; setPosition alone can grow the window by 1-2px per call on scaled screens.
-  win.setBounds({ x: nextX, y: nextY, width: windowWidth, height: windowHeight });
+  // 拖拽放开了 shape，窗口区域由渲染层直接移动挂点跟随鼠标。
+  if (!win || win.isDestroyed() || clickThrough || dragMode || !petBounds) return;
+  const nextX = Math.round(petBounds.x + dx);
+  const nextY = Math.round(petBounds.y + dy);
+  if (nextX === petBounds.x && nextY === petBounds.y) return;
+  setPetShape({ ...petBounds, x: nextX, y: nextY });
 });
 
 // 自动散步用独立 IPC：即使鼠标穿透也仍然移动，并限制在工作区内。
 // Auto-walk uses its own IPC: it still moves with click-through on and stays inside the work area.
 ipcMain.on('pet:move', (_event, dx) => {
-  if (!win || win.isDestroyed()) return;
-  const [x, y] = win.getPosition();
+  if (!win || win.isDestroyed() || !petBounds) return;
   const area = screen.getPrimaryDisplay().workArea;
   const minX = area.x;
-  const maxX = area.x + area.width - windowWidth;
-  let nextX = Math.round(x + dx);
+  const maxX = area.x + area.width - petBounds.width;
+  let nextX = Math.round(petBounds.x + dx);
   let edge = 'none';
   if (nextX <= minX) {
     nextX = minX;
@@ -520,9 +607,7 @@ ipcMain.on('pet:move', (_event, dx) => {
     nextX = maxX;
     edge = 'right';
   }
-  if (nextX !== x) {
-    win.setBounds({ x: nextX, y, width: windowWidth, height: windowHeight });
-  }
+  if (nextX !== petBounds.x) setPetShape({ ...petBounds, x: nextX });
   if (edge !== 'none') win.webContents.send('pet:edge', edge);
 });
 
@@ -533,13 +618,8 @@ ipcMain.on('pet:resize', (_event, width, height) => {
   // 渲染层上报的是未缩放的基准尺寸，主进程统一乘用户设置的 sizeScale。
   // Renderer reports the unscaled base size; main applies the user's sizeScale.
   baseSize = { width: w, height: h };
-  const scaledWidth = Math.max(1, Math.round(w * settings.sizeScale));
-  const scaledHeight = Math.max(1, Math.round(h * settings.sizeScale));
-  if (scaledWidth === windowWidth && scaledHeight === windowHeight) return;
-  win.setContentSize(scaledWidth, scaledHeight);
-  const bounds = win.getBounds();
-  windowWidth = bounds.width;
-  windowHeight = bounds.height;
+  windowWidth = Math.max(1, Math.round(w * settings.sizeScale));
+  windowHeight = Math.max(1, Math.round(h * settings.sizeScale));
   resetPosition();
 });
 

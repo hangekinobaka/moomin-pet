@@ -13,10 +13,14 @@ contextBridge.exposeInMainWorld('petBridge', {
   onSizeChanged: (callback) => ipcRenderer.on('pet:size-changed', () => callback()),
   onWalkSpeedChanged: (callback) => ipcRenderer.on('pet:walk-speed-changed', (_event, multiplier) => callback(multiplier)),
   drag: (dx, dy) => ipcRenderer.send('pet:drag', dx, dy),
+  beginDragMode: () => ipcRenderer.invoke('pet:begin-drag-mode'),
+  endDragMode: (anchorX, anchorY, pivotOffsetX, pivotOffsetY) =>
+    ipcRenderer.invoke('pet:end-drag-mode', anchorX, anchorY, pivotOffsetX, pivotOffsetY),
   move: (dx) => ipcRenderer.send('pet:move', dx),
   resize: (width, height) => ipcRenderer.send('pet:resize', width, height),
   menu: () => ipcRenderer.send('pet:menu'),
   onEdge: (callback) => ipcRenderer.on('pet:edge', (_event, edge) => callback(edge)),
   onCursor: (callback) => ipcRenderer.on('pet:cursor', (_event, x, y) => callback(x, y)),
+  onShape: (callback) => ipcRenderer.on('pet:shape', (_event, shape) => callback(shape)),
   onEyeTrackingChanged: (callback) => ipcRenderer.on('pet:eye-tracking-changed', (_event, enabled) => callback(enabled)),
 });
