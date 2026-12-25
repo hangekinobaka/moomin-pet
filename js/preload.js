@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('petBridge', {
   onWalkSpeedChanged: (callback) => ipcRenderer.on('pet:walk-speed-changed', (_event, multiplier) => callback(multiplier)),
   drag: (dx, dy) => ipcRenderer.send('pet:drag', dx, dy),
   beginDragMode: () => ipcRenderer.invoke('pet:begin-drag-mode'),
+  notifyDragSettling: (anchorX, anchorY, pivotOffsetX, pivotOffsetY) =>
+    ipcRenderer.send('pet:drag-settling', anchorX, anchorY, pivotOffsetX, pivotOffsetY),
   endDragMode: (anchorX, anchorY, pivotOffsetX, pivotOffsetY) =>
     ipcRenderer.invoke('pet:end-drag-mode', anchorX, anchorY, pivotOffsetX, pivotOffsetY),
   move: (dx) => ipcRenderer.send('pet:move', dx),

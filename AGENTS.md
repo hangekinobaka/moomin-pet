@@ -72,7 +72,7 @@ AGENTS.md             本文件，开发前必读
 - 注册 `pet://` 协议并用本地文件响应请求（注意 MIME map）
 - 创建 `BrowserWindow`
 - 管理权限菜单、托盘菜单、全局快捷键
-- 处理 `pet:get-config`、`pet:get-settings`、`pet:set-size`、`pet:reset-size`、`pet:set-language`、`pet:set-walk-speed`、`pet:reset-walk-speed`、`pet:drag`、`pet:move`、`pet:resize`、`pet:menu` IPC，并通过 `pet:edge`、`pet:size-changed`、`pet:walk-speed-changed`、`pet:cursor`、`pet:eye-tracking-changed` 通知渲染层
+- 处理 `pet:get-config`、`pet:get-settings`、`pet:set-size`、`pet:reset-size`、`pet:set-language`、`pet:set-walk-speed`、`pet:reset-walk-speed`、`pet:drag`、`pet:move`、`pet:resize`、`pet:menu`、`pet:begin-drag-mode`、`pet:drag-settling`、`pet:end-drag-mode` IPC，并通过 `pet:edge`、`pet:size-changed`、`pet:walk-speed-changed`、`pet:cursor`、`pet:eye-tracking-changed`、`pet:shape` 通知渲染层
 - `loadConfig()` 读取 `config.json`（开发者参数）；`loadSettings()` / `saveSettings()` 读写 `settings.json`（用户大小 + 语言 + 行走速度倍数 + 眼睛跟随开关）
 - 创建独立的设置面板窗口（`settings.html`），同样保持 `contextIsolation: true` / `nodeIntegration: false`
 
@@ -90,6 +90,13 @@ AGENTS.md             本文件，开发前必读
 
 这些配置是长期调试出来的，**不要随意删除**。
 
+整屏透明层不能挡住用户干活：窗口固定覆盖主显示器工作区，只靠 `setPetShape()` → `win.setShape()` 裁出贴身区域。
+`setShape` 建立的 window region 会被 Chromium 在 `show()` / 页面加载后重置（`reapplyShape()` 负责重设），
+所以还要用 `updateWindowHitTest()` 在光标离开宠物区域时 `setIgnoreMouseEvents(true, { forward: true })`，
+只有光标落在 `petBounds` 内或 `dragMode` 期间才恢复交互。Windows 的 `WS_EX_TRANSPARENT` 同时让 Chrome 的
+窗口遮挡检测忽略本层，浏览器不会被判定为「被完全遮挡」而停止绘制。
+`setClickThrough()` 与 `startCursorTracking()` 都走这个统一判断，**不要**再直接调用 `setIgnoreMouseEvents`。
+
 ### preload `js/preload.js`
 
 按用途暴露以下安全方法（主宠物窗口和设置面板共用同一个 preload）：
@@ -105,6 +112,9 @@ window.petBridge.resetWalkSpeed()
 window.petBridge.onSizeChanged(callback)
 window.petBridge.onWalkSpeedChanged(callback)
 window.petBridge.drag(dx, dy)
+window.petBridge.beginDragMode()
+window.petBridge.notifyDragSettling(anchorX, anchorY, pivotOffsetX, pivotOffsetY)
+window.petBridge.endDragMode(anchorX, anchorY, pivotOffsetX, pivotOffsetY)
 window.petBridge.move(dx)
 window.petBridge.resize(width, height)
 window.petBridge.menu()
@@ -347,6 +357,8 @@ spineCanvas.renderer.end();
 5. **拖拽下移错觉**：实际是窗口变大导致下边缘下移，不是位置改变。
 6. **atlas 覆盖**：官方 atlas 已放入项目，不要恢复 atlas 生成脚本。
 7. **朝右拖拽位移不对**：`hang_pivot` 是 root 的直接子骨，朝右时整个骨架镜像；拖拽相机和 `pivotOffsetX()` 曾按镜像前的坐标锚定，导致角色被甩到屏幕另一侧、松手又跳回来。修法见第 7 节，不要再改回 `hangPivotSetupX + hangPivotDragX`。
+8. **开着桌宠打不开网页 / 网页内容不显示**：整屏置顶透明层的 window region 被 Chromium 重置后，会变成盖住整个屏幕的 topmost 窗口，既拦截鼠标又触发 Chrome 的遮挡检测（暂停网页绘制）。靠 `updateWindowHitTest()` 动态穿透 + `reapplyShape()` 解决，见第 3 节；不要以为透明就等于穿透。
+9. **松手瞬间身体被剪裁**：`setWalking(false)` 会保留抬起高度并让物理 mix 平滑衰减，身体还在甩，但旧代码同帧就把 shape 收回贴身矩形。现在由 `dragReleasePending` 保持全屏 shape 直到 `hangReleaseFade`/落地都收势完（0.6s 兜底），期间靠 `pet:drag-settling` 把命中判断切回 `releaseRect`，既不裁身体也不整屏拦鼠标。不要在 `endDrag()` 里直接调用 `applyDragReleaseTarget()`。
 
 ---
 

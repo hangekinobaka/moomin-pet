@@ -18,6 +18,15 @@ let tray = null;
 let settingsWin = null;
 let baseSize = null;
 let clickThrough = false;
+// 整屏透明层平时必须让鼠标穿透，否则会盖住浏览器等窗口；只有光标落在宠物区域时才接收交互。
+// The fullscreen transparent layer must pass mouse events through unless the cursor is over the pet.
+let windowInteractive = true;
+// 用户是否仍按住拖拽；松手后的收势期间为 false，让整屏 shape 仍能穿透。
+// Whether the user is still holding the drag; false while settling so the fullscreen shape passes events through.
+let dragActive = false;
+// 收势期间用于命中判断的贴身矩形（此时 petBounds 是全屏 shape）。
+// Tight rect used for hit testing while settling, when petBounds is the fullscreen shape.
+let releaseRect = null;
 let hidden = false;
 let cursorTimer = null;
 let lastCursor = null;
@@ -347,9 +356,36 @@ function buildMenu() {
   ]);
 }
 
+// setShape 建立的窗口区域会被 Chromium 在 show()/页面加载后重置；重新应用一次，
+// 避免 region 丢失后整屏透明层重新变成一块挡住所有窗口的 topmost 玻璃。
+// Chromium can reset the window region on show/load; reapply it so the layer never blocks other windows again.
+function reapplyShape() {
+  if (!win || win.isDestroyed() || !petBounds) return;
+  lastShapeRect = null;
+  setPetShape(petBounds, dragMode);
+}
+
+function isInsidePet(point, rect = petBounds) {
+  if (!rect || !point) return false;
+  return point.x >= rect.x && point.x < rect.x + rect.width
+    && point.y >= rect.y && point.y < rect.y + rect.height;
+}
+
+// 光标离开宠物区域就让整个窗口穿透；Windows 上的 WS_EX_TRANSPARENT 同时让 Chrome 的
+// 窗口遮挡检测忽略本窗口，下面的浏览器不会被判定为「被完全遮挡」而停止绘制网页。
+// Pass all mouse events through when the cursor leaves the pet; WS_EX_TRANSPARENT also makes
+// Chrome's window occlusion tracker ignore this layer, so web pages keep rendering.
+function updateWindowHitTest(point) {
+  if (!win || win.isDestroyed()) return;
+  const interactive = !clickThrough && !hidden && (dragActive || isInsidePet(point, releaseRect || petBounds));
+  if (interactive === windowInteractive) return;
+  windowInteractive = interactive;
+  win.setIgnoreMouseEvents(!interactive, { forward: true });
+}
+
 function setClickThrough(enabled) {
   clickThrough = enabled;
-  if (win) win.setIgnoreMouseEvents(enabled, { forward: true });
+  updateWindowHitTest(screen.getCursorScreenPoint());
 }
 
 // 眼睛跟随鼠标开关：持久化并通知渲染层；坐标采样也会随之跳过以省 IPC。
@@ -371,10 +407,7 @@ function setHidden(value) {
   else {
     win.show();
     // 某些 Windows 版本 show() 会重置窗口区域，重新应用当前 shape。
-    if (petBounds) {
-      lastShapeRect = null;
-      setPetShape(petBounds, dragMode);
-    }
+    if (petBounds) reapplyShape();
   }
 }
 
@@ -436,8 +469,15 @@ function registerShortcuts() {
 function startCursorTracking() {
   if (cursorTimer) return;
   cursorTimer = setInterval(() => {
-    if (!win || win.isDestroyed() || hidden || !settings.eyeTracking) return;
+    if (!win || win.isDestroyed() || hidden) {
+      updateWindowHitTest(null);
+      return;
+    }
     const point = screen.getCursorScreenPoint();
+    // 交互穿透的判断不依赖眼睛追踪开关，必须每帧都跑。
+    // Hit-test state must be updated regardless of the eye tracking setting.
+    updateWindowHitTest(point);
+    if (!settings.eyeTracking) return;
     const bounds = win.getContentBounds();
     const x = Math.round(point.x - bounds.x);
     const y = Math.round(point.y - bounds.y);
@@ -477,8 +517,11 @@ function createWindow() {
   });
 
   win.on('will-resize', (event) => event.preventDefault());
+  win.on('show', reapplyShape);
+  win.webContents.on('did-finish-load', reapplyShape);
   win.setAlwaysOnTop(true, 'floating');
   resetPosition();
+  updateWindowHitTest(screen.getCursorScreenPoint());
   Menu.setApplicationMenu(null);
   win.loadURL('pet://pet/index.html');
 
@@ -562,13 +605,33 @@ ipcMain.handle('pet:get-config', () => loadConfig());
 ipcMain.handle('pet:begin-drag-mode', () => {
   if (!win || win.isDestroyed() || !petBounds) return null;
   const old = { ...petBounds };
+  dragActive = true;
+  releaseRect = null;
   setPetShape(displayBounds, true);
   return { old, now: { ...petBounds }, display: win.getContentBounds() };
+});
+
+// 松手但身体还在甩：shape 暂不收回，只把命中判断切回贴身矩形，
+// 这样收势期间既不会裁掉身体，也不会整屏拦截鼠标。
+// On release while the body is still swinging, keep the fullscreen shape but switch
+// hit testing back to the tight rect, so nothing is clipped and nothing is blocked.
+ipcMain.on('pet:drag-settling', (_event, anchorX, anchorY, pivotOffsetX, pivotOffsetY) => {
+  if (!win || win.isDestroyed()) return;
+  dragActive = false;
+  releaseRect = {
+    x: anchorX - pivotOffsetX,
+    y: anchorY - pivotOffsetY,
+    width: baseSize ? Math.max(1, Math.round(baseSize.width * settings.sizeScale)) : windowWidth,
+    height: baseSize ? Math.max(1, Math.round(baseSize.height * settings.sizeScale)) : windowHeight,
+  };
+  updateWindowHitTest(screen.getCursorScreenPoint());
 });
 
 // 拖拽结束：恢复贴身 shape，并按挂点当前屏幕位置定位，使缩小瞬间角色屏幕位置不跳变。
 ipcMain.handle('pet:end-drag-mode', (_event, anchorX, anchorY, pivotOffsetX, pivotOffsetY) => {
   if (!win || win.isDestroyed()) return null;
+  dragActive = false;
+  releaseRect = null;
   const width = baseSize ? Math.max(1, Math.round(baseSize.width * settings.sizeScale)) : windowWidth;
   const height = baseSize ? Math.max(1, Math.round(baseSize.height * settings.sizeScale)) : windowHeight;
   windowWidth = width;
@@ -579,6 +642,7 @@ ipcMain.handle('pet:end-drag-mode', (_event, anchorX, anchorY, pivotOffsetX, piv
     width,
     height,
   });
+  updateWindowHitTest(screen.getCursorScreenPoint());
   return { now: { ...petBounds } };
 });
 

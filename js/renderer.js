@@ -86,6 +86,9 @@ let dragPivotOffsetX = 0;
 let dragPivotOffsetY = 0;
 let dragAccumX = 0;
 let dragAccumY = 0;
+// 松手后物理还在收势时先不收回 shape，避免甩出去的身体被贴身区域裁掉。
+// Delay shrinking the shape after release so a swinging body is not clipped by the tight region.
+let dragReleasePending = null;
 const physicsConstraints = [];
 const constraintHangMix = new Map();
 let baseCameraX = 0;
@@ -682,6 +685,20 @@ const app = {
     updateHangPivot(delta);
     skeleton.updateWorldTransform(spine.Physics.update);
     updateHangCamera();
+    // 抬起的身体还在甩 / 物理 mix 还在衰减时，保持全屏 shape 和拖拽相机；
+    // 等收势完成再收回贴身 shape，且相机切换和收回落在同一帧。
+    // Keep the fullscreen shape and drag camera while the body is still swinging,
+    // then shrink and switch camera in the same frame.
+    if (dragReleasePending) {
+      dragReleasePending.remaining -= delta;
+      const settled = hangReleaseFade <= 0 && hangLiftY <= 0 && Math.abs(hangLiftVelY) < 40;
+      if (settled || dragReleasePending.remaining <= 0) {
+        const { x, y } = dragReleasePending;
+        dragReleasePending = null;
+        applyDragReleaseTarget(x, y);
+        restoreDragMode(x, y);
+      }
+    }
   },
 
   render(spineCanvas) {
@@ -813,6 +830,14 @@ function pivotOffsetY() {
 // A long press activates hang dragging without movement and is not treated as a click.
 async function startDrag() {
   if (moved || dragModePending) return;
+  // 收势期间又按下拖拽：先把上一次松手收尾，让 petBounds 回到贴身区域再算锚点。
+  // If a new drag starts while settling, finish the pending release first so the anchor is correct.
+  if (dragReleasePending) {
+    const { x, y } = dragReleasePending;
+    dragReleasePending = null;
+    applyDragReleaseTarget(x, y);
+    restoreDragMode(x, y);
+  }
   clearLongPress();
   moved = true;
   hangLiftFalling = false;
@@ -921,10 +946,21 @@ function endDrag() {
   if (dragModePending) return;
   const anchorX = dragAnchorScreenX + dragAccumX;
   const anchorY = dragAnchorScreenY + dragAccumY;
-  // setWalking(false) 会立刻回 idle 并清空挂点位移；紧接着同帧切回普通相机，画面不会跳。
+  // setWalking(false) 会立刻回 idle 并清空挂点位移，但抬起高度和物理 mix 仍在收势；
+  // 先保持全屏 shape 让身体自由回摆，收势完成后再由 update() 收回贴身区域。
+  // setWalking(false) clears the pivot offset, but lift and physics mix are still settling;
+  // keep the fullscreen shape until update() finishes the release.
   setWalking(false);
-  applyDragReleaseTarget(anchorX, anchorY);
-  restoreDragMode(anchorX, anchorY);
+  dragReleasePending = {
+    x: anchorX,
+    y: anchorY,
+    // releaseFade 是物理收势时长；0.6s 下限覆盖抬起高度的落地/回弹，并作为兜底上限。
+    // releaseFade is the physics settle time; the 0.6s floor covers the lift landing and caps the wait.
+    remaining: Math.max(hang.releaseFade, 0.6),
+  };
+  // 收势期间 shape 仍全屏，但命中判断立刻回到贴身矩形，鼠标不会被整屏拦住。
+  // The shape stays fullscreen while settling, but hit testing returns to the tight rect immediately.
+  window.petBridge.notifyDragSettling(anchorX, anchorY, dragPivotOffsetX, dragPivotOffsetY);
 }
 
 canvas.addEventListener('pointerup', (event) => {
