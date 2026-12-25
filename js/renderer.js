@@ -327,8 +327,12 @@ function updateHangCamera() {
   const halfH = canvas.clientHeight / 2;
   if (dragMode && dragWindow) {
     // 相机不跟随 hangLiftY，让抬起量在画面中可见。
-    const pX = hangPivotSetupX + hangPivotDragX;
-    const pY = hangPivotSetupY + hangPivotDragY;
+    // 挂点是 root 的直接子骨，朝右时 root 会整体镜像（scaleX=-1, x=boundsCenterX*2），
+    // 必须按镜像后的世界坐标锚定相机；否则相机补偿的是镜像前的位置，拖拽位移会带固定 offset 且被放大。
+    // hang_pivot is a direct child of root, so root's mirror transform must be applied here;
+    // anchoring the unmirrored position would offset and multiply the drag displacement when facing right.
+    const pX = skeleton.x + skeleton.scaleX * (hangPivotSetupX + hangPivotDragX);
+    const pY = skeleton.y + skeleton.scaleY * (hangPivotSetupY + hangPivotDragY);
     const sX = dragAnchorScreenX + dragAccumX - contentOriginX;
     const sY = dragAnchorScreenY + dragAccumY - contentOriginY;
     camera.position.set(
@@ -792,8 +796,12 @@ function clearLongPress() {
   }
 }
 
+// 挂点在贴身区域内的像素偏移；朝右时骨架整体镜像，偏移量也要跟着左右翻。
+// Pivot offset inside the tight shape; mirrored when facing right because the whole skeleton is flipped.
 function pivotOffsetX() {
-  return pivotScreenX || (petBounds ? petBounds.width / 2 : canvas.clientWidth / 2);
+  const width = petBounds ? petBounds.width : canvas.clientWidth;
+  const offset = pivotScreenX || width / 2;
+  return facingRight ? width - offset : offset;
 }
 
 function pivotOffsetY() {

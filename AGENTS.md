@@ -216,6 +216,12 @@ skeleton.scaleY = 1;
 
 不要把这些逻辑简化回 `setPosition` 或 `screenX/Y`。
 
+当前悬挂拖拽（`setShape` 全屏展开 + `hang_pivot` 物理）额外注意朝向：
+
+- 窗口固定整屏不动，主进程只用 `setShape` 裁出贴身区域；拖拽时 shape 铺满屏幕，由相机把 `hang_pivot` 锚定在鼠标抓取点，不再移动窗口。
+- `updateHangCamera()` 必须用**镜像后的挂点世界坐标** `skeleton.x + skeleton.scaleX * (hangPivotSetupX + hangPivotDragX)`（挂点是 root 的直接子骨）。朝右时 `scaleX=-1`、`x=boundsCenterX*2`，锚定镜像前的坐标会让拖拽位移被放大并在松手时往回跳一大截。
+- `pivotOffsetX()` 也要按朝向左右翻（`facingRight ? width - offset : offset`）；它同时用于拖拽锚点和松手后 shape 的定位，漏掉会有固定水平 offset。
+
 ---
 
 ## 8. 动画规则
@@ -340,6 +346,7 @@ spineCanvas.renderer.end();
 4. **任务栏闪烁**：每个指针事件都 `setPosition` 导致，包括 0 位移事件。现在过滤 0 位移并 rAF 合并。
 5. **拖拽下移错觉**：实际是窗口变大导致下边缘下移，不是位置改变。
 6. **atlas 覆盖**：官方 atlas 已放入项目，不要恢复 atlas 生成脚本。
+7. **朝右拖拽位移不对**：`hang_pivot` 是 root 的直接子骨，朝右时整个骨架镜像；拖拽相机和 `pivotOffsetX()` 曾按镜像前的坐标锚定，导致角色被甩到屏幕另一侧、松手又跳回来。修法见第 7 节，不要再改回 `hangPivotSetupX + hangPivotDragX`。
 
 ---
 
