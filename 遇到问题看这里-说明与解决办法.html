@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>遇到问题看这里 · 姆明桌面宠物 使用说明与解决办法</title>
+<style>
+  :root {
+    --bg: #f7f4ec;
+    --card: #ffffff;
+    --ink: #34322e;
+    --muted: #6f6a62;
+    --blue: #3d84a8;
+    --blue-soft: #e8f3f8;
+    --orange: #e08a4b;
+    --orange-soft: #fff3e6;
+    --green: #3f8f66;
+    --green-soft: #eaf6ee;
+    --line: #e8e2d5;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.75;
+  }
+  .hero {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(135deg, #4d96ba 0%, #6ab0c9 55%, #e9b27a 100%);
+    color: #fff;
+    padding: 56px 24px 76px;
+  }
+  .hero::before, .hero::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .14);
+  }
+  .hero::before { width: 260px; height: 260px; right: -60px; top: -90px; }
+  .hero::after { width: 160px; height: 160px; left: -40px; bottom: -70px; }
+  .hero-inner { max-width: 900px; margin: 0 auto; position: relative; }
+  .kicker {
+    display: inline-block;
+    background: rgba(255, 255, 255, .22);
+    padding: 4px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    letter-spacing: .5px;
+  }
+  h1 { margin: 14px 0 6px; font-size: clamp(26px, 4vw, 38px); line-height: 1.3; }
+  .hero-sub { margin: 0; font-size: 15px; opacity: .95; }
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: rgba(255, 255, 255, .94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+  }
+  .nav-inner {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 10px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .nav-links { display: flex; flex-wrap: wrap; gap: 6px; }
+  .nav-links a {
+    color: var(--blue);
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+  }
+  .nav-links a:hover { background: var(--blue-soft); }
+  .lang-switch { display: flex; gap: 4px; background: var(--bg); padding: 4px; border-radius: 999px; }
+  .lang-switch button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .lang-switch button.active { background: var(--blue); color: #fff; font-weight: 600; }
+
+  main { max-width: 900px; margin: 0 auto; padding: 32px 20px 64px; }
+  section { margin-bottom: 40px; }
+  h2 {
+    font-size: 22px;
+    margin: 0 0 4px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h2 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--orange); flex: none; }
+  .sec-en { color: var(--muted); font-size: 13px; margin: 0 0 18px 20px; font-weight: 400; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 20px 22px;
+    box-shadow: 0 3px 14px rgba(70, 60, 40, .05);
+  }
+  .card h3 { margin: 0 0 10px; font-size: 17px; }
+  .card h3 small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+  .badge {
+    display: inline-block;
+    background: var(--blue-soft);
+    color: var(--blue);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 10px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+  }
+  .en { color: var(--muted); font-size: 13.5px; }
+  .zh + .en { margin-top: 4px; }
+  ul, ol { margin: 8px 0 0; padding-left: 20px; }
+  li { margin-bottom: 6px; }
+  li > .en { display: block; }
+  kbd {
+    background: #f0ece2;
+    border: 1px solid #dcd4c2;
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-family: Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--ink);
+  }
+  code {
+    background: #f0ece2;
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: Consolas, monospace;
+    font-size: 12.5px;
+  }
+
+  .safe-box {
+    background: var(--green-soft);
+    border: 1px solid #c8e6d2;
+    border-left: 5px solid var(--green);
+    border-radius: 12px;
+    padding: 16px 20px;
+    margin: 18px 0;
+  }
+  .safe-box strong { color: var(--green); font-size: 16px; }
+  .tip-box {
+    background: var(--orange-soft);
+    border: 1px solid #f4d8b8;
+    border-left: 5px solid var(--orange);
+    border-radius: 12px;
+    padding: 16px 20px;
+    margin: 18px 0;
+  }
+  .problem { margin-bottom: 16px; }
+  .problem .head { font-size: 16px; font-weight: 700; margin: 0 0 8px; }
+  .problem .head .en { display: block; font-weight: 400; }
+  .row { margin: 6px 0; }
+  .row .label {
+    display: inline-block;
+    background: var(--blue-soft);
+    color: var(--blue);
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 1px 8px;
+    margin-right: 6px;
+  }
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+    border-top: 1px solid var(--line);
+    padding: 24px 20px 40px;
+  }
+
+  body.only-zh .en { display: none !important; }
+  body.only-en .zh { display: none !important; }
+  @media (max-width: 600px) {
+    .nav-inner { justify-content: center; }
+    .hero { padding: 40px 20px 56px; }
+  }
+</style>
+</head>
+<body class="only-zh">
+
+<header class="hero">
+  <div class="hero-inner">
+    <span class="kicker zh">姆明桌面宠物</span>
+    <span class="kicker en">Moomin Desktop Pet</span>
+    <h1 class="zh">遇到问题看这里：使用说明与解决办法</h1>
+    <h1 class="en">Need Help? User Guide &amp; Solutions</h1>
+    <p class="hero-sub zh">怎么玩、电脑要什么条件、打不开或被杀毒软件拦了该怎么办，都在这里。</p>
+    <p class="hero-sub en">How to use the pet, what your PC needs, and what to do if it won't start or gets blocked.</p>
+  </div>
+</header>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <div class="nav-links">
+      <a href="#requirements" class="zh">电脑要求</a><a href="#requirements" class="en">Requirements</a>
+      <a href="#usage" class="zh">使用说明</a><a href="#usage" class="en">How to Use</a>
+      <a href="#faq" class="zh">常见问题解决</a><a href="#faq" class="en">Troubleshooting</a>
+    </div>
+    <div class="lang-switch" role="group" aria-label="Language">
+      <button type="button" class="active" data-lang="zh">中文</button>
+      <button type="button" data-lang="en">English</button>
+    </div>
+  </div>
+</nav>
+
+<main>
+
+  <section id="requirements">
+    <h2><span class="dot"></span><span class="zh">什么样的电脑能用</span><span class="en">What You Need</span></h2>
+    <p class="sec-en zh">最低运行要求</p>
+    <p class="sec-en en">Minimum requirements</p>
+    <div class="grid">
+      <div class="card">
+        <span class="badge zh">系统</span><span class="badge en">System</span>
+        <div class="zh"><strong>Windows 10 或 Windows 11，并且是 64 位</strong>（现在买的电脑基本都是 64 位；可在「设置 → 系统 → 关于」里看「系统类型」）。</div>
+        <div class="en"><strong>Windows 10 or 11, 64-bit</strong> (almost all modern PCs are 64-bit; check "Settings → System → About → System type").</div>
+      </div>
+      <div class="card">
+        <span class="badge zh">不支持</span><span class="badge en">Not supported</span>
+        <div class="zh"><strong>Windows 7 / 8 / 8.1</strong> 以及很老的 32 位 Windows，装在这些系统上会打不开。</div>
+        <div class="en"><strong>Windows 7 / 8 / 8.1</strong> and old 32-bit Windows — the app will not launch on them.</div>
+      </div>
+      <div class="card">
+        <span class="badge zh">不用装东西</span><span class="badge en">No extra installs</span>
+        <div class="zh"><strong>解压出来就能用</strong>，不需要另外安装任何运行环境或开发工具。</div>
+        <div class="en"><strong>Just unzip and run.</strong> You don't need to install any extra runtime or developer tools.</div>
+      </div>
+      <div class="card">
+        <span class="badge zh">画面与空间</span><span class="badge en">Display &amp; space</span>
+        <div class="zh">普通电脑都能正常显示；极少数显卡很旧、或用远程桌面/虚拟机时可能显示异常。解压后约占 <strong>280 MB</strong>。</div>
+        <div class="en">Works on normal PCs; very old graphics drivers, Remote Desktop or virtual machines may display incorrectly. Uses about <strong>280 MB</strong> unzipped.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="usage">
+    <h2><span class="dot"></span><span class="zh">使用说明</span><span class="en">How to Use</span></h2>
+    <p class="sec-en zh">启动、操作、设置与退出</p>
+    <p class="sec-en en">Start, controls, settings &amp; exit</p>
+    <div class="grid">
+      <div class="card">
+        <h3><span class="zh">启动</span><small class="en">Start</small></h3>
+        <div class="zh">把整个压缩包完整解压，双击文件夹里的 <code>MoominPet.exe</code> 即可运行，不需要安装。请不要单独移动或删除 <code>app</code> 文件夹里的文件。</div>
+        <div class="en">Unzip the whole package and double-click <code>MoominPet.exe</code>. No installation needed. Keep <code>MoominPet.exe</code> together with the <code>app</code> folder.</div>
+      </div>
+      <div class="card">
+        <h3><span class="zh">平时与小游戏</span><small class="en">Everyday behavior</small></h3>
+        <div class="zh">姆明默认在屏幕右下角，每隔几秒会自己左右走一小段。鼠标在它面前时眼睛会跟着转；单击它会随机小跳、摸摸脸或打招呼。</div>
+        <div class="en">Moomin starts at the bottom-right of your screen and occasionally walks a short distance left or right. Its eyes follow your cursor when you're in front of it; a left-click triggers a random hop, face touch, or greeting.</div>
+      </div>
+      <div class="card">
+        <h3><span class="zh">鼠标操作</span><small class="en">Mouse controls</small></h3>
+        <ul>
+          <li><span class="zh"><strong>按住左键拖动</strong>：把姆明移到别处</span><span class="en"><strong>Left-click &amp; drag</strong>: move Moomin anywhere</span></li>
+          <li><span class="zh"><strong>左键单击</strong>：随机小动作或打招呼</span><span class="en"><strong>Left-click</strong>: random reaction or greeting</span></li>
+          <li><span class="zh"><strong>右键</strong>：打开菜单（置顶、鼠标穿透、眼睛跟随、回到右下角、设置、重新加载、退出）</span><span class="en"><strong>Right-click</strong>: menu (always on top, click-through, eye tracking, reset position, settings, reload, quit)</span></li>
+          <li><span class="zh"><strong>右下角托盘小图标</strong>：左键或右键都能打开同样的菜单（含显示/隐藏）</span><span class="en"><strong>Tray icon</strong> (bottom-right): left- or right-click for the same menu, including hide/show</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3><span class="zh">快捷键</span><small class="en">Keyboard shortcuts</small></h3>
+        <ul>
+          <li><span class="zh"><kbd>Ctrl+Alt+M</kbd>：切换「鼠标穿透」（让鼠标直接点到姆明下面的窗口）</span><span class="en"><kbd>Ctrl+Alt+M</kbd>: toggle click-through (clicks pass through Moomin to the window below)</span></li>
+          <li><span class="zh"><kbd>Ctrl+Alt+H</kbd>：隐藏 / 显示姆明</span><span class="en"><kbd>Ctrl+Alt+H</kbd>: hide / show Moomin</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3><span class="zh">设置</span><small class="en">Settings</small></h3>
+        <div class="zh">右键姆明或托盘图标，选「设置…」可调整大小（50%~150%）、行走速度和语言，改动会自动保存。想恢复默认可点「恢复默认」。</div>
+        <div class="en">Right-click Moomin or the tray icon → "Settings…" to adjust size (50%–150%), walking speed, and language. Changes save automatically; click "Restore Defaults" to reset.</div>
+      </div>
+      <div class="card">
+        <h3><span class="zh">退出</span><small class="en">Quit</small></h3>
+        <div class="zh">请通过右键菜单或托盘菜单的「退出」关闭，这样托盘小图标会被正常清除。</div>
+        <div class="en">Use "Quit" from the right-click or tray menu so the tray icon is cleaned up properly.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2><span class="dot"></span><span class="zh">启动时可能遇到的问题与解决办法</span><span class="en">Troubleshooting</span></h2>
+    <p class="sec-en zh">按问题编号查找</p>
+    <p class="sec-en en">Find your issue below</p>
+
+    <div class="safe-box">
+      <div class="zh"><strong>先放心：这不是病毒！</strong> 姆明只是一个在桌面上动的小工具，没有恶意功能，也不会偷偷收集你的信息。下面第 1 条说的是 Windows 对「个人小软件」的常见误报，不是因为程序有问题。</div>
+      <div class="en"><strong>Please rest assured: this is NOT a virus!</strong> Moomin is just a cute desktop companion — no malware, no spying, no data collection. Issue 1 below is a common false alarm that Windows shows for small apps made by individual developers.</div>
+    </div>
+
+    <div class="card problem">
+      <p class="head"><span class="zh">1. Windows 提示「已保护你的电脑」，或杀毒软件把它拦了</span><span class="en">1. Windows says "protected your PC", or antivirus blocked it</span></p>
+      <div class="row"><span class="label zh">原因</span><span class="label en">Why</span><span class="zh">这是个人做的小软件，没有花钱办理 Windows 的「官方签名」，所以 Windows 和杀毒软件不认识它，第一次打开就会先拦一下提醒你。很多个人小软件都会遇到，属于误报。</span><span class="en">Personal apps like this don't have a paid Microsoft code-signing certificate, so Windows and antivirus programs don't recognize the file and warn you the first time. It's a harmless false alarm, very common for indie tools.</span></div>
+      <div class="row"><span class="label zh">怎么办</span><span class="label en">What to do</span>
+        <div class="zh">Windows 弹窗点「更多信息」→「仍要运行」；如果杀毒软件把它移到了隔离区，在杀毒软件里点「恢复」并设为「信任 / 允许」，之后就不会再拦。不需要长期关闭杀毒软件，加信任即可；仍不放心也可以直接删掉不用。</div>
+        <div class="en">On the Windows warning, click "More info" → "Run anyway". If your antivirus moved it to quarantine, choose "Restore" and add it to "Trusted / Allowed" so it won't be blocked again. You don't need to turn off your antivirus permanently — just allow this file. If you're still unsure, you can simply delete it.</div>
+      </div>
+    </div>
+
+    <div class="card problem">
+      <p class="head"><span class="zh">2. 提示「找不到 app\moomin-pet.exe，请确认文件夹完整」</span><span class="en">2. Error: "Cannot find app\moomin-pet.exe"</span></p>
+      <div class="row"><span class="label zh">原因</span><span class="label en">Why</span><span class="zh">只把 <code>MoominPet.exe</code> 单独拷出来了，或者压缩包没有解压完整。</span><span class="en">Only <code>MoominPet.exe</code> was copied out, or the archive wasn't fully extracted.</span></div>
+      <div class="row"><span class="label zh">怎么办</span><span class="label en">What to do</span><span class="zh">把整个压缩包<strong>完整解压</strong>，整个文件夹一起用；不要单独把 <code>MoominPet.exe</code> 拿出来运行，也不要删掉旁边的 <code>app</code> 文件夹。</span><span class="en"><strong>Extract the entire archive</strong> and keep the whole folder together. Don't move <code>MoominPet.exe</code> out on its own, and don't delete the <code>app</code> folder beside it.</span></div>
+    </div>
+
+    <div class="card problem">
+      <p class="head"><span class="zh">3. 双击后一点反应都没有</span><span class="en">3. Double-clicking does nothing</span></p>
+      <div class="row"><span class="label zh">怎么办</span><span class="label en">What to do</span>
+        <div class="zh">
+          <ul>
+            <li>先确认系统是 64 位的 Windows 10 / 11（Win7/8 或 32 位系统打不开）。</li>
+            <li>看看是不是被杀毒软件悄悄拦了，去安全软件的拦截记录里找一下。</li>
+            <li>按 <kbd>Ctrl+Shift+Esc</kbd> 打开任务管理器，看看是不是已经开着一个 <code>moomin-pet.exe</code>；有的话先结束它，再双击重试。</li>
+          </ul>
+        </div>
+        <div class="en">
+          <ul>
+            <li>Check that you're on 64-bit Windows 10 / 11 (Win7/8 or 32-bit won't work).</li>
+            <li>Check your antivirus logs for a silent block.</li>
+            <li>Press <kbd>Ctrl+Shift+Esc</kbd> to open Task Manager and see whether <code>moomin-pet.exe</code> is already running; if so, end it and try again.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card problem">
+      <p class="head"><span class="zh">4. 程序开了，但看不到姆明</span><span class="en">4. It's running, but you can't see Moomin</span></p>
+      <div class="row"><span class="label zh">怎么办</span><span class="label en">What to do</span>
+        <div class="zh">
+          <ul>
+            <li>按 <kbd>Ctrl+Alt+H</kbd> 看看是不是被隐藏了（再按一次会显示）。</li>
+            <li>姆明默认出现在<strong>屏幕右下角</strong>；接了多个显示器时，先到平时放任务栏的那个屏幕找找。</li>
+            <li>如果之前开过「鼠标穿透」（鼠标点不到姆明、会点到它下面的窗口），按 <kbd>Ctrl+Alt+M</kbd> 关掉，或点右下角小图标打开菜单改回来。</li>
+            <li>也可能被别的全屏窗口挡住了，右键右下角小图标选「回到右下角」。</li>
+          </ul>
+        </div>
+        <div class="en">
+          <ul>
+            <li>Press <kbd>Ctrl+Alt+H</kbd> in case it was hidden (press again to show).</li>
+            <li>Moomin starts at the <strong>bottom-right corner</strong>; if you have multiple monitors, check the one with your taskbar first.</li>
+            <li>If click-through was turned on (clicks go to the window underneath), press <kbd>Ctrl+Alt+M</kbd> to turn it off, or use the tray icon menu.</li>
+            <li>A full-screen app may be covering it — right-click the tray icon and choose "Reset Position".</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card problem">
+      <p class="head"><span class="zh">5. 画面发黑、透明背景不对劲或显示错乱</span><span class="en">5. Black screen, broken transparency, or glitchy display</span></p>
+      <div class="row"><span class="label zh">原因</span><span class="label en">Why</span><span class="zh">多半是显卡驱动太旧，或在远程桌面、虚拟机里运行导致的。</span><span class="en">Usually an outdated graphics driver, or running through Remote Desktop / a virtual machine.</span></div>
+      <div class="row"><span class="label zh">怎么办</span><span class="label en">What to do</span><span class="zh">把显卡驱动更新一下；尽量直接在这台电脑的桌面上双击运行。</span><span class="en">Update your graphics driver and try running it directly on the PC's desktop instead of remotely.</span></div>
+    </div>
+
+    <div class="card problem">
+      <p class="head"><span class="zh">6. 设置没生效，或想恢复刚装好时的样子</span><span class="en">6. Settings didn't apply, or want to reset everything</span></p>
+      <div class="row"><span class="label zh">怎么办</span><span class="label en">What to do</span><span class="zh">设置都保存在 <code>app</code> 文件夹里的 <code>settings.json</code> 文件中。删掉它再重新打开程序，就会恢复默认，语言也会按系统自动选中文或英文。</span><span class="en">Settings are stored in <code>settings.json</code> inside the <code>app</code> folder. Delete that file and restart the app to restore defaults; the language will be detected from your system again (Chinese or English).</span></div>
+    </div>
+
+    <div class="tip-box">
+      <div class="zh"><strong>以上都试过还是不行？</strong> 可以把出错时的提示截图，连同你的 Windows 版本一起发给开发者，会更容易定位问题。</div>
+      <div class="en"><strong>Still stuck?</strong> Send the developer a screenshot of the error message along with your Windows version — that makes it much easier to help.</div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="zh">姆明桌面宠物 · 希望能陪你开心每一天 🐾</footer>
+<footer class="en">Moomin Desktop Pet · Hope it brightens your day 🐾</footer>
+
+<script>
+  (function () {
+    var buttons = document.querySelectorAll('.lang-switch button');
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var lang = btn.getAttribute('data-lang');
+        document.body.classList.toggle('only-zh', lang === 'zh');
+        document.body.classList.toggle('only-en', lang === 'en');
+        buttons.forEach(function (b) { b.classList.toggle('active', b === btn); });
+      });
+    });
+  })();
+</script>
+
+</body>
+</html>

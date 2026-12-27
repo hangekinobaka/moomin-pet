@@ -53,31 +53,8 @@ const ELECTRON_PRUNE = [
 
 const LAUNCHER_NAME = 'MoominPet.exe';
 const INNER_EXE = 'moomin-pet.exe';
-
-const README_TEXT = [
-  'Moomin 桌面宠物 — 使用说明',
-  '',
-  '【启动】',
-  '双击本文件夹里的「MoominPet.exe」即可运行，无需安装。',
-  '请不要单独移动或删除 app 文件夹里的文件。',
-  '',
-  '【操作】',
-  '- 左键拖动：移动姆明',
-  '- 左键单击：随机小跳或打招呼',
-  '- 右键菜单：置顶 / 鼠标穿透 / 眼睛跟随鼠标 / 回到右下角 / 设置… / 重新加载 / 退出',
-  '- 右下角托盘图标：左键或右键都能打开菜单',
-  '- Ctrl+Alt+M：切换鼠标穿透',
-  '- Ctrl+Alt+H：隐藏 / 显示',
-  '',
-  '【设置】',
-  '右键姆明 →「设置…」可调整大小、行走速度、语言，改动会自动保存。',
-  '设置保存在 app 文件夹里的 settings.json，也可以直接编辑；',
-  '删除它即可恢复默认，并在下次启动时按系统语言重新选择中文或英文。',
-  '',
-  '【退出】',
-  '请通过右键菜单或托盘菜单的「退出」关闭，确保托盘图标正常清除。',
-  '',
-].join('\r\n');
+// 中英文可切换的使用说明与问题解决方案网页，放在 dist 表层方便用户直接双击查看。
+const HELP_PAGE = '遇到问题看这里-说明与解决办法.html';
 
 // 把 64x64 的托盘 PNG 包成 ICO（Windows Vista+ 支持内嵌 PNG 的 ICO）。
 function pngToIco(png, size) {
@@ -203,8 +180,13 @@ function main() {
     fs.rmSync(icoPath, { force: true });
   }
 
-  // 7. 中文说明文件
-  fs.writeFileSync(path.join(DIST, '使用说明.txt'), README_TEXT, 'utf8');
+  // 7. 中英文帮助网页（dist 表层）
+  const helpSrc = path.join(ROOT, HELP_PAGE);
+  if (!fs.existsSync(helpSrc)) {
+    console.error(`缺少打包文件：${HELP_PAGE}`);
+    process.exit(1);
+  }
+  copy(helpSrc, path.join(DIST, HELP_PAGE));
 
   console.log(`打包完成：dist/${LAUNCHER_NAME}（双击即可运行）`);
 }
