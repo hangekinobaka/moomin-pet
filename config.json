@@ -17,9 +17,9 @@
   "hangDrag": {
     "longPressMs": 200,
     "dragFactor": 1,
-    "lift": 16,
-    "gravity": 700,
-    "bounce": 0.25,
+    "lift": 80,
+    "gravity": 1500,
+    "bounce": 0.3,
     "liftSmooth": 12,
     "releaseFade": 0.25,
     "physicsStrength": 25,

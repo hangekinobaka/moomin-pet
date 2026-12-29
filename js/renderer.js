@@ -54,6 +54,10 @@ let autoMovePending = 0;
 let nextAutoWalk = 5;
 let debugWalkActive = false;
 let debugClickIndex = 0;
+let squatBone = null;
+let squatRestY = 0;
+let squatTime = 0;
+let squatArmed = false;
 const debugKeys = { left: false, right: false };
 let boundsCenterX = 0;
 let eyeTargetBone = null;
@@ -107,6 +111,12 @@ const hang = { ...config.hangDrag };
 const FACE_MIX = 0.12;
 const WALK_TRANSITION_MIX = 0.12;
 const HOP_DURATION = 0.46;
+// 落地缓冲下蹲：下压 hang_pivot2（父级 hang_pivot 未旋转，pose.y 减小即整体下移），
+// 身体和腿根一起下沉，而脚部 IK 目标挂在 hang_pivot 上保持不动，膝盖自然弯曲。
+// Landing squat: lower hang_pivot2 (pose.y down), so the whole body sinks while foot IK targets stay planted.
+const SQUAT_DURATION = 0.36;
+const SQUAT_COMPRESS = 0.28;
+const SQUAT_DEPTH = 48;
 const AUTO_WALK_IDLE_MIN = 4;
 const AUTO_WALK_IDLE_MAX = 9;
 const AUTO_WALK_DURATION_MIN = 1.2;
@@ -259,6 +269,11 @@ function updateHangPivot(delta) {
     hangLiftY += hangLiftVelY * dt;
     if (hangLiftY <= 0) {
       hangLiftY = 0;
+      // 每次松手后第一次触地触发下蹲，回弹不重复触发。
+      if (squatArmed) {
+        squatArmed = false;
+        squatTime = SQUAT_DURATION;
+      }
       // 触底轻微回弹，速度太小时直接停住，避免无限抖动。
       hangLiftVelY = Math.abs(hangLiftVelY) > 40 ? -hangLiftVelY * hang.bounce : 0;
     }
@@ -275,6 +290,27 @@ function updateHangPivot(delta) {
       hangPivotSetupY + hangPivotDragY + hangLiftY
     );
   }
+
+  // 下蹲曲线：快速下压后带回弹地恢复站立。
+  let squatOffset = 0;
+  if (squatTime > 0) {
+    squatTime = Math.max(0, squatTime - dt);
+    const progress = 1 - squatTime / SQUAT_DURATION;
+    let factor = 0;
+    if (progress < SQUAT_COMPRESS) {
+      const u = progress / SQUAT_COMPRESS;
+      factor = 1 - (1 - u) * (1 - u);
+    } else {
+      const u = (progress - SQUAT_COMPRESS) / (1 - SQUAT_COMPRESS);
+      const c1 = 1.2;
+      const c3 = c1 + 1;
+      const ease = 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+      factor = 1 - ease;
+    }
+    squatOffset = factor * SQUAT_DEPTH;
+  }
+  // 用基准值绝对赋值，避免未打关键帧的骨骼逐帧累加位移。
+  if (squatBone) squatBone.pose.y = squatRestY - squatOffset;
   // hang-idle 没有物理 mix 时间线，切换时 Spine 会把 mix 归零；
   // 在 hang-idle 循环期间补上 hang-start 结束时达到的 mix，保持身体和四肢物理不断。
   const hangIdlePlaying = state && state.tracks[0] && state.tracks[0].animation
@@ -460,6 +496,8 @@ function setWalking(enabled) {
     faceReaction = false;
     faceReactionToken++;
     hopRemaining = 0;
+    squatTime = 0;
+    squatArmed = false;
     cancelAutoWalk();
     playHang();
   } else {
@@ -469,6 +507,7 @@ function setWalking(enabled) {
     resetHangState(true, fadeEnabled);
     hangReleaseFade = fadeEnabled ? 1 : 0;
     hangLiftFalling = true;
+    squatArmed = true;
     const idle = state.setAnimation(0, 'idle', true);
     idle.setMixDuration(WALK_TRANSITION_MIX);
     scheduleAutoWalk();
@@ -619,6 +658,8 @@ const app = {
         hangPivotSetupX = hangPivotBone.data.setupPose.x;
         hangPivotSetupY = hangPivotBone.data.setupPose.y;
       }
+      squatBone = skeleton.findBone('hang_pivot2');
+      if (squatBone) squatRestY = squatBone.pose.y;
       const startPhysics = json.animations['hang-start'] && json.animations['hang-start'].physics;
       for (const constraint of skeleton.constraints) {
         if (!(constraint instanceof spine.PhysicsConstraint)) continue;
@@ -707,7 +748,7 @@ const app = {
     // then shrink and switch camera in the same frame.
     if (dragReleasePending) {
       dragReleasePending.remaining -= delta;
-      const settled = hangReleaseFade <= 0 && hangLiftY <= 0 && Math.abs(hangLiftVelY) < 40;
+      const settled = hangReleaseFade <= 0 && hangLiftY <= 0 && Math.abs(hangLiftVelY) < 40 && squatTime <= 0;
       if (settled || dragReleasePending.remaining <= 0) {
         const { x, y } = dragReleasePending;
         dragReleasePending = null;
@@ -970,9 +1011,9 @@ function endDrag() {
   dragReleasePending = {
     x: anchorX,
     y: anchorY,
-    // releaseFade 是物理收势时长；0.6s 下限覆盖抬起高度的落地/回弹，并作为兜底上限。
-    // releaseFade is the physics settle time; the 0.6s floor covers the lift landing and caps the wait.
-    remaining: Math.max(hang.releaseFade, 0.6),
+    // releaseFade 是物理收势时长；0.6s 下限 + 下蹲时长覆盖落地/回弹/缓冲，并作为兜底上限。
+    // releaseFade is the physics settle time; the 0.6s floor plus squat covers landing, bounce and squash.
+    remaining: Math.max(hang.releaseFade, 0.6) + SQUAT_DURATION,
   };
   // 收势期间 shape 仍全屏，但命中判断立刻回到贴身矩形，鼠标不会被整屏拦住。
   // The shape stays fullscreen while settling, but hit testing returns to the tight rect immediately.
