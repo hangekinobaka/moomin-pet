@@ -5,6 +5,10 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
+      publish_release:
+        description: '同时发布到 Release 页（默认不发布，仅上传 Artifact）'
+        type: boolean
+        default: false
       release_tag:
         description: 'Release 标签（留空则用 manual-构建序号）'
         type: string
@@ -43,7 +47,9 @@ jobs:
           path: MoominPet-win-x64.zip
           retention-days: 90
 
+      # 仅在手动触发并勾选 publish_release 时发布；推 tag 只构建，不碰 Release
       - name: 发布到 Release
+        if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ inputs.release_tag }}
@@ -55,4 +61,9 @@ jobs:
           $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG }
                  elseif ($env:REF -like 'refs/tags/*') { $env:REF_NAME }
                  else { "manual-$env:RUN_NUMBER" }
-          gh release create $tag MoominPet-win-x64.zip --title $tag --generate-notes
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag MoominPet-win-x64.zip --clobber
+          } else {
+            gh release create $tag MoominPet-win-x64.zip --title $tag --generate-notes
+          }

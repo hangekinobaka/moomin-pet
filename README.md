@@ -56,9 +56,39 @@ npm run build
 
 - `MoominPet.exe` —— 双击启动（带姆明图标）
 - `Help.html` —— 中英文使用说明与常见问题解决办法（双击用浏览器打开）
+- `LICENSE.txt` —— 中英对照展示用途许可协议
 - `app/` —— Electron 运行时、程序文件和用户设置（`settings.json`）
 
 运行效果与 `npm start` 一致。`dist/` 不提交到 git，也不含你的个人设置，首次运行会按系统语言自动初始化。以后改完代码重新执行 `npm run build` 会覆盖 `dist/`。
+
+## GitHub 自动构建（CI）
+
+构建流程定义在 `.github/workflows/build.yml`，在 GitHub 的 Windows runner 上执行 `npm ci` + `npm run build`，产出 `MoominPet-win-x64.zip`（即上述 `dist/` 全部内容打包）。**推 tag 只构建并上传 Artifact，不会自动发布 Release**，发版由你手动决定。
+
+### 怎么触发构建
+
+1. **推 tag 触发（推荐）**：不用手写版本号，`npm version` 会按 `package.json` 的 `version` 自动升版、生成版本提交并打 `v<版本>` tag，随后连同提交一起推送，即触发一次构建：
+
+   ```bash
+   npm version patch && git push --follow-tags
+   ```
+
+   - `patch` → `v1.0.1`、`minor` → `v1.1.0`、`major` → `v2.0.0`，也可直接指定 `npm version 1.1.0`
+   - `npm version` 要求工作区干净，会更新 `package.json` 与 `package-lock.json` 并多出一次版本提交；`--follow-tags` 只推送与本次提交关联的 annotated tag
+   - 若已手工打好 tag，也可 `git push --tags` 推送全部本地 tag，或 `git push origin v1.1.0` 只推单个
+
+2. **手动触发**：打开 GitHub 网页 → 仓库 **Actions** → **Build MoominPet** → **Run workflow** → 选分支（一般选 `main`）→ 点运行按钮。可选参数：
+   - `publish_release`：默认不勾选，只上传 Artifact；勾选才会创建/补传同名 Release 的 zip。
+   - `release_tag`：发布用的标签名，留空时手动触发为 `manual-构建序号`，推 tag 时直接用该 tag 名。
+
+> 注意：普通 `git push`（没有新 tag）不会触发 CI；上面的命令会把版本提交与 tag 一起推送，构建用的就是最新代码。
+
+### 怎么下载 zip
+
+- **Artifact**：进入 **Actions** → 对应的那次运行 → 页面底部 **Artifacts → `MoominPet-win-x64`**（需登录 GitHub，保留 90 天）。下载得到的是 GitHub 自动套的一层 zip，解压出 `MoominPet-win-x64.zip`，再解压即可得到 `MoominPet.exe` + `Help.html` + `LICENSE.txt` + `app/`。
+- **Release（手动发版）**：从 Artifact 取出 `MoominPet-win-x64.zip`，到 **Releases → Draft a new release** 新建版本并上传该 zip；或在手动触发 CI 时勾选 `publish_release`，由 CI 直接创建/更新 Release 并附上 zip。
+
+CI 安装依赖时会用官方 Electron 源覆盖 `package.json` 里的国内镜像，npm 会打印 `Unknown cli config "--electron_mirror"` 警告，属预期现象，不影响构建。
 
 ## 操作
 
