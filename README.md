@@ -1,6 +1,6 @@
 # Moomin 桌面宠物
 
-> **AI Agent 必读 / Required for AI agents:** 开始任何开发或修改前，请先完整阅读 `AGENTS.md`。/ Read `AGENTS.md` fully before making any changes.
+![](assets/preview.gif)   
 
 A Windows desktop pet built from the provided Spine 4.3 skeleton, rendered in a transparent, always-on-top Electron window.
 
@@ -80,4 +80,10 @@ npm run build
 `assets/spine_moomin/moomin.atlas` 使用 Spine 官方导出的版本，直接替换导出文件即可，无需额外生成。`assets/tray.png` 是右下角托盘图标，可以从渲染截图裁出头部替换。
 
 Spine 运行时许可证见 `SPINE_RUNTIME_LICENSE.txt`。使用 Spine Runtime 需遵守 Esoteric Software 的许可条款。
+
+## 许可协议
+
+本项目为展示用途，可下载查看并在本地运行观赏，但**不接受转发、再分发或修改后自用**。完整条款见 `LICENSE.txt`（中英对照）；第三方组件仍按其各自许可执行。
+
+License: This is a display-only project. Downloading and local viewing are permitted, but redistribution and modification (including modified personal copies) are not. See `LICENSE.txt` for full terms; third-party components remain under their own licenses.
 

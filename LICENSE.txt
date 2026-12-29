@@ -1,0 +1,90 @@
+Moomin 桌面宠物 · 展示用途许可协议
+版权所有 © 2026 SleepyCat (Yiran He)（下称「作者」）
+
+适用范围：本协议仅约束作者自行编写与制作的源代码、配置、界面、文档及发布包内容。
+项目所含 Spine Runtime 及其他第三方组件（见 SPINE_RUNTIME_LICENSE.txt）按其各自许可执行，
+不受本协议限制。
+
+1. 授权范围
+作者授予您一项免费、不可转让、非独占的权利：
+ (a) 在 GitHub 浏览、查看本项目源码与说明；
+ (b) 从本项目仓库或 Releases 页面下载源码与发布包，在个人设备上解压并本地运行，
+     仅用于个人观赏与体验。
+
+2. 明确禁止（未经作者事先书面许可）
+ (a) 转发、再分发、共享、上传、镜像或出售本项目全部或任何部分（含原样发布包、
+     源码、程序资源及安装包），无论是否收费；
+ (b) 修改、改编、翻译、二次开发、反编译、拆解本项目，或基于本项目制作衍生作品，
+     亦不得在修改后留作自用；
+ (c) 将本项目或其任何部分嵌入其他软件、网站、产品或教程/培训材料；
+ (d) 用于商业用途或公开传播（含直播、录屏发布、公开演示）；
+ (e) 删除或更改版权声明、本协议或第三方许可声明。
+
+3. 权利保留
+除第 1 条明确授予的权利外，一切权利（复制、发行、改编、汇编、信息网络传播、
+商业使用等）均归作者保留。违反本协议任一限制，第 1 条授权自动终止。
+GitHub 平台提供的 Fork/下载等机制属技术功能，不构成作者对本协议禁止行为的授权。
+
+4. 免责声明
+本项目按「现状」提供，不附带任何明示或默示担保；作者不对下载、安装或运行
+本项目造成的任何损失承担责任。
+
+5. 其他许可
+如需转载、改编或其他超出上述范围的授权，请通过 GitHub 联系作者取得书面许可。
+
+6. 生效
+下载、解压或运行本项目即视为您已阅读并接受本协议；如不同意，请勿下载或使用。
+中英文如有歧义，以中文文本为准。
+
+--------------------------------------------------------------------------------
+
+The Moomin Desktop Pet — Display-Only License Agreement
+Copyright © 2026 SleepyCat (Yiran He) (the "Author")
+
+Scope: This agreement applies only to the source code, configuration, interface,
+documentation, and release packages created by the Author. The Spine Runtime and
+other third-party components included in this project (see SPINE_RUNTIME_LICENSE.txt)
+remain subject to their own licenses and are not affected by this agreement.
+
+1. Grant of Rights
+The Author grants you a free, non-transferable, non-exclusive license to:
+ (a) browse and view the source code and documentation on GitHub;
+ (b) download the source code and release packages from this repository or its
+     Releases page, extract them, and run them locally on your own personal device
+     solely for personal viewing and enjoyment.
+
+2. Explicitly Prohibited (without the Author's prior written permission)
+ (a) forward, redistribute, share, upload, mirror, or sell the project or any part
+     of it (including unmodified release packages, source code, assets, or
+     installers), whether free of charge or for a fee;
+ (b) modify, adapt, translate, create derivative works of, decompile,
+     disassemble, or reverse engineer the project, including retaining a modified
+     copy for personal use;
+ (c) embed the project or any part of it into other software, websites, products,
+     or tutorials/training materials;
+ (d) use the project for commercial purposes or public dissemination (including
+     livestreams, published recordings, or public demonstrations);
+ (e) remove or alter copyright notices, this agreement, or third-party license
+     notices.
+
+3. All Rights Reserved
+All rights not expressly granted in Section 1 (including reproduction,
+distribution, adaptation, compilation, communication to the public, and commercial
+use) are reserved by the Author. Any breach of this agreement automatically
+terminates the grant in Section 1. Forking or downloading via GitHub platform
+features is a technical capability and does not constitute authorization by the
+Author for any prohibited use.
+
+4. Disclaimer
+The project is provided "AS IS", without warranty of any kind, express or implied.
+The Author shall not be liable for any loss or damage arising from downloading,
+installing, or running the project.
+
+5. Further Permissions
+For redistribution, adaptation, or any other use beyond the above, please contact
+the Author via GitHub for written permission.
+
+6. Acceptance
+Downloading, extracting, or running the project constitutes acceptance of this
+agreement. If you do not agree, do not download or use the project.
+In case of any discrepancy, the Chinese text shall prevail.

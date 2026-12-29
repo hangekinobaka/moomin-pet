@@ -23,6 +23,7 @@ const APP_FILES = [
   'style.css',
   'settings.css',
   'SPINE_RUNTIME_LICENSE.txt',
+  'LICENSE.txt',
   'js',
   'assets',
 ];
@@ -187,6 +188,9 @@ function main() {
     process.exit(1);
   }
   copy(helpSrc, path.join(DIST, HELP_PAGE));
+
+  // 许可协议放在 dist 表层，下载 zip 后可直接查看
+  copy(path.join(ROOT, 'LICENSE.txt'), path.join(DIST, 'LICENSE.txt'));
 
   console.log(`打包完成：dist/${LAUNCHER_NAME}（双击即可运行）`);
 }

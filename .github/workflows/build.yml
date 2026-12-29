@@ -1,0 +1,58 @@
+name: Build MoominPet
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release 标签（留空则用 manual-构建序号）'
+        type: string
+        required: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 安装依赖（覆盖国内镜像为官方源）
+        run: npm ci --electron_mirror=https://github.com/electron/electron/releases/download/
+
+      - name: 构建
+        run: npm run build
+
+      - name: 打包 zip
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist\MoominPet.exe)) { throw 'dist\MoominPet.exe 缺失' }
+          if (-not (Test-Path dist\LICENSE.txt)) { throw 'dist\LICENSE.txt 缺失' }
+          tar -a -cf MoominPet-win-x64.zip -C dist .
+
+      - name: 上传 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoominPet-win-x64
+          path: MoominPet-win-x64.zip
+          retention-days: 90
+
+      - name: 发布到 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        shell: pwsh
+        run: |
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG }
+                 elseif ($env:REF -like 'refs/tags/*') { $env:REF_NAME }
+                 else { "manual-$env:RUN_NUMBER" }
+          gh release create $tag MoominPet-win-x64.zip --title $tag --generate-notes
