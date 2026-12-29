@@ -27,8 +27,15 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: 安装依赖（覆盖国内镜像为官方源）
-        run: npm ci --electron_mirror=https://github.com/electron/electron/releases/download/
+      - name: 安装依赖
+        run: npm ci
+
+      # Electron 45 的 npm 包不再带 postinstall，需显式下载运行时；
+      # 直接运行 install.js 时 ELECTRON_MIRROR 生效，避开 package.json 的国内镜像。
+      - name: 下载 Electron 运行时
+        env:
+          ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
+        run: node node_modules/electron/install.js
 
       - name: 构建
         run: npm run build

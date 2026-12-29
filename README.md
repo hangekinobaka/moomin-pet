@@ -88,7 +88,7 @@ npm run build
 - **Artifact**：进入 **Actions** → 对应的那次运行 → 页面底部 **Artifacts → `MoominPet-win-x64`**（需登录 GitHub，保留 90 天）。下载得到的是 GitHub 自动套的一层 zip，解压出 `MoominPet-win-x64.zip`，再解压即可得到 `MoominPet.exe` + `Help.html` + `LICENSE.txt` + `app/`。
 - **Release（手动发版）**：从 Artifact 取出 `MoominPet-win-x64.zip`，到 **Releases → Draft a new release** 新建版本并上传该 zip；或在手动触发 CI 时勾选 `publish_release`，由 CI 直接创建/更新 Release 并附上 zip。
 
-CI 安装依赖时会用官方 Electron 源覆盖 `package.json` 里的国内镜像，npm 会打印 `Unknown cli config "--electron_mirror"` 警告，属预期现象，不影响构建。
+Electron 45 的 npm 包不再自带 `postinstall`，所以 CI 在 `npm ci` 后会显式执行 `node node_modules/electron/install.js` 下载运行时，并用 `ELECTRON_MIRROR` 走官方源（不受 `package.json` 里的国内镜像影响）。
 
 ## 操作
 
