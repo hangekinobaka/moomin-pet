@@ -22,6 +22,8 @@ const config = await window.petBridge.getConfig().catch(() => ({
   },
 }));
 const settings = await window.petBridge.getSettings().catch(() => ({ walkSpeedMultiplier: 1, eyeTracking: true }));
+// 调试模式由主进程校验，打包版恒为 false。
+const debugMode = config.debug === true;
 
 const canvas = document.getElementById('pet-canvas');
 const errorBox = document.getElementById('error');
@@ -50,6 +52,9 @@ let walkStartRemaining = 0;
 let startWalkDuration = 0.333;
 let autoMovePending = 0;
 let nextAutoWalk = 5;
+let debugWalkActive = false;
+let debugClickIndex = 0;
+const debugKeys = { left: false, right: false };
 let boundsCenterX = 0;
 let eyeTargetBone = null;
 let eyePoseX = 0;
@@ -409,6 +414,10 @@ function updateEyeTracking(delta) {
 }
 
 function scheduleAutoWalk() {
+  if (debugMode) {
+    nextAutoWalk = Infinity;
+    return;
+  }
   nextAutoWalk = AUTO_WALK_IDLE_MIN + Math.random() * (AUTO_WALK_IDLE_MAX - AUTO_WALK_IDLE_MIN);
 }
 
@@ -420,6 +429,7 @@ function cancelAutoWalk() {
 }
 
 function startAutoWalk() {
+  if (debugMode) return;
   if (!state || walking || faceReaction || hopRemaining > 0) return;
   if (!firstAutoWalkDone) {
     autoWalkDirection = -1;
@@ -544,6 +554,12 @@ function hop() {
 // 按权重挑选点击反应；以后新增反应时，在 config.json 加权重并在这里加分支即可。
 // Pick a click reaction by weight; add new keys in config.json and a branch here.
 function pickClickReaction() {
+  if (debugMode) {
+    const sequence = ['hop', 'greet', 'touch-face'];
+    const reaction = sequence[debugClickIndex % sequence.length];
+    debugClickIndex = (debugClickIndex + 1) % sequence.length;
+    return reaction;
+  }
   const weights = config.clickReactionWeights || {};
   const entries = ['hop', 'greet', 'touch-face']
     .map((name) => [name, Number(weights[name]) || 0])
@@ -720,10 +736,10 @@ new spine.SpineCanvas(canvas, {
   webglConfig: { alpha: true, antialias: true },
 });
 
-// 到达屏幕边缘时掉头，并保持新的朝向。
-// Turn around at the screen edge and keep the new facing direction.
+// 到达屏幕边缘时掉头，并保持新的朝向。调试模式下保持按键指定方向。
+// Turn around at the screen edge and keep the new facing direction; debug mode obeys the held key.
 window.petBridge.onEdge((edge) => {
-  if (!autoWalkActive) return;
+  if (!autoWalkActive || debugMode) return;
   if (edge === 'left') {
     autoWalkDirection = 1;
     facingRight = true;
@@ -973,4 +989,60 @@ canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('contextmenu', (event) => {
   event.preventDefault();
   window.petBridge.menu();
+});
+
+// 调试模式：聚焦宠物窗口时按住 ← / → 持续朝对应方向行走，松开即停，不自动散步。
+// Debug mode: hold Left/Right while the pet window is focused to walk that way; release to stop.
+function updateDebugWalk() {
+  if (!debugMode) return;
+  if (debugKeys.left === debugKeys.right) {
+    debugWalkActive = false;
+    if (autoWalkActive) stopAutoWalk();
+    return;
+  }
+  if (!state || walking) return;
+  const direction = debugKeys.right ? 1 : -1;
+  if (debugWalkActive && autoWalkActive) {
+    autoWalkDirection = direction;
+    facingRight = direction > 0;
+    return;
+  }
+  faceReaction = false;
+  faceReactionToken++;
+  hopRemaining = 0;
+  skeleton.y = 0;
+  cancelAutoWalk();
+  facingRight = direction > 0;
+  autoWalkDirection = direction;
+  autoWalkActive = true;
+  debugWalkActive = true;
+  autoMovePending = 0;
+  autoWalkRemaining = Infinity;
+  walkStartRemaining = scaledStartWalkDuration();
+  playWalkStart();
+}
+
+window.addEventListener('keydown', (event) => {
+  if (!debugMode) return;
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (event.key === 'ArrowLeft') debugKeys.left = true;
+  else debugKeys.right = true;
+  updateDebugWalk();
+});
+
+window.addEventListener('keyup', (event) => {
+  if (!debugMode) return;
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  if (event.key === 'ArrowLeft') debugKeys.left = false;
+  else debugKeys.right = false;
+  updateDebugWalk();
+});
+
+window.addEventListener('blur', () => {
+  if (!debugMode) return;
+  debugKeys.left = false;
+  debugKeys.right = false;
+  updateDebugWalk();
 });

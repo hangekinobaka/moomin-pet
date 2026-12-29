@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('petBridge', {
   setLanguage: (language) => ipcRenderer.send('pet:set-language', language),
   setWalkSpeedMultiplier: (multiplier) => ipcRenderer.send('pet:set-walk-speed', multiplier),
   resetWalkSpeed: () => ipcRenderer.send('pet:reset-walk-speed'),
+  fitSettingsWindow: (height) => ipcRenderer.send('pet:settings-fit', height),
   onSizeChanged: (callback) => ipcRenderer.on('pet:size-changed', () => callback()),
   onWalkSpeedChanged: (callback) => ipcRenderer.on('pet:walk-speed-changed', (_event, multiplier) => callback(multiplier)),
   drag: (dx, dy) => ipcRenderer.send('pet:drag', dx, dy),

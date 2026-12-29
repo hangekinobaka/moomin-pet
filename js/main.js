@@ -21,6 +21,8 @@ let clickThrough = false;
 // 整屏透明层平时必须让鼠标穿透，否则会盖住浏览器等窗口；只有光标落在宠物区域时才接收交互。
 // The fullscreen transparent layer must pass mouse events through unless the cursor is over the pet.
 let windowInteractive = true;
+// 穿透时是否向渲染层转发鼠标移动事件（设置窗口打开时关闭，避免光标被宠物画布抢走）。
+let windowForward = true;
 // 用户是否仍按住拖拽；松手后的收势期间为 false，让整屏 shape 仍能穿透。
 // Whether the user is still holding the drag; false while settling so the fullscreen shape passes events through.
 let dragActive = false;
@@ -49,6 +51,8 @@ const MIME_TYPES = {
 // 默认配置集中在这里；config.json 里未提供的字段自动回退。
 // Defaults live here; missing config.json fields fall back automatically.
 const DEFAULT_CONFIG = {
+  // 调试模式仅限开发版；打包版即使 config.json 里写了 true 也会在 loadConfig 里强制关闭。
+  debug: false,
   walkSpeed: 34,
   walkAnimationScale: 1,
   clickReactionWeights: { hop: 3, greet: 7, 'touch-face': 5 },
@@ -97,6 +101,10 @@ function loadConfig() {
     if (!raw || typeof raw !== 'object') return config;
 
     Object.assign(config, raw);
+
+    // 打包版禁用调试模式，防止随 config.json 带到分发版本里。
+    // Debug mode is development-only and is forcibly disabled in bundled builds.
+    config.debug = !isBundled && raw.debug === true;
 
     if (Number.isFinite(raw.walkSpeed) && raw.walkSpeed > 0) {
       config.walkSpeed = raw.walkSpeed;
@@ -377,10 +385,18 @@ function isInsidePet(point, rect = petBounds) {
 // Chrome's window occlusion tracker ignore this layer, so web pages keep rendering.
 function updateWindowHitTest(point) {
   if (!win || win.isDestroyed()) return;
-  const interactive = !clickThrough && !hidden && (dragActive || isInsidePet(point, releaseRect || petBounds));
-  if (interactive === windowInteractive) return;
+  // 设置窗口打开时宠物层保持穿透，避免与设置窗口争抢光标或挡在其上方。
+  // Keep the pet layer click-through while Settings is open so it never steals the cursor.
+  const settingsOpen = Boolean(settingsWin && !settingsWin.isDestroyed());
+  const interactive = !clickThrough && !hidden && !settingsOpen
+    && (dragActive || isInsidePet(point, releaseRect || petBounds));
+  // 设置窗口打开时不再转发鼠标事件，否则宠物画布的 cursor:grab 会和设置窗口光标争抢而闪烁。
+  // Stop forwarding mouse moves while Settings is open so the pet canvas cursor can't fight it.
+  const forward = !settingsOpen;
+  if (interactive === windowInteractive && forward === windowForward) return;
   windowInteractive = interactive;
-  win.setIgnoreMouseEvents(!interactive, { forward: true });
+  windowForward = forward;
+  win.setIgnoreMouseEvents(!interactive, { forward });
 }
 
 function setClickThrough(enabled) {
@@ -560,8 +576,24 @@ function openSettings() {
   settingsWin.setMenu(null);
   settingsWin.setAlwaysOnTop(true, 'floating');
   settingsWin.loadURL('pet://pet/settings.html');
-  settingsWin.on('closed', () => { settingsWin = null; });
+  settingsWin.on('closed', () => {
+    settingsWin = null;
+    updateWindowHitTest(screen.getCursorScreenPoint());
+  });
+  updateWindowHitTest(screen.getCursorScreenPoint());
 }
+
+// 设置页按实际内容高度调整窗口，保证所有设置项和底部按钮一次显示完整。
+// Fit the settings window to its rendered content so nothing is clipped.
+ipcMain.on('pet:settings-fit', (event, height) => {
+  if (!settingsWin || settingsWin.isDestroyed() || event.sender !== settingsWin.webContents) return;
+  const raw = Number(height);
+  if (!Number.isFinite(raw)) return;
+  const next = Math.max(240, Math.min(900, Math.round(raw)));
+  const [width, current] = settingsWin.getContentSize();
+  if (next === current) return;
+  settingsWin.setContentSize(width, next);
+});
 
 // 用户缩放：保持窗口中心，显式改尺寸并通知渲染层重新适配相机。
 // 普通 resize 事件不重算 zoom，避免拖拽放大；这里只在用户主动改大小时触发。
@@ -684,6 +716,11 @@ ipcMain.on('pet:resize', (_event, width, height) => {
   baseSize = { width: w, height: h };
   windowWidth = Math.max(1, Math.round(w * settings.sizeScale));
   windowHeight = Math.max(1, Math.round(h * settings.sizeScale));
+  // 强制重新发送 pet:shape：重新加载时早到的 shape 可能被渲染层在骨架就绪前丢掉，
+  // 若位置没变又被 setPetShape 缓存跳过，相机就不会重新适配，只显示一小块身体。
+  // Force a fresh pet:shape after reload; otherwise a cached identical rect skips the event
+  // and the camera never refits once the skeleton is ready.
+  lastShapeRect = null;
   resetPosition();
 });
 

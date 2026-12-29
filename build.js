@@ -54,7 +54,7 @@ const ELECTRON_PRUNE = [
 const LAUNCHER_NAME = 'MoominPet.exe';
 const INNER_EXE = 'moomin-pet.exe';
 // 中英文可切换的使用说明与问题解决方案网页，放在 dist 表层方便用户直接双击查看。
-const HELP_PAGE = '遇到问题看这里-说明与解决办法.html';
+const HELP_PAGE = 'Help.html';
 
 // 把 64x64 的托盘 PNG 包成 ICO（Windows Vista+ 支持内嵌 PNG 的 ICO）。
 function pngToIco(png, size) {

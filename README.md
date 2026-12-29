@@ -29,6 +29,7 @@ node node_modules/electron/install.js
 - `walkSpeed`：自动散步时窗口移动速度，单位像素/秒
 - `walkAnimationScale`：走路动画（`start-walk` / `walk`）的播放速度系数，1 为正常，大于 1 加快、小于 1 减慢。**只影响动画**、不影响窗口位移；最终动画速度 = 此系数 × 设置面板里的行走速度倍数
 - `clickReactionWeights`：点击反应权重，数值越大越常出现；比例会自动归一化
+- `debug`：开发调试模式（`true` 开启，仅 `npm start` 有效，打包版强制关闭）。开启后不自动散步，点击姆明使其获得焦点后按 `←` / `→` 可控制左右行走（按住持续走、松开停止），单击反应按 `hop` → `greet` → `touch-face` 顺序循环播放
 
 当前点击反应有 `hop`（小跳眨眼）、`greet`（问候序列）和 `touch-face`（摸摸脸），默认权重为 `hop: 3`、`greet: 7`、`touch-face: 5`。修改配置后用托盘菜单的“重新加载”，或重启应用即可生效。
 
@@ -54,7 +55,7 @@ npm run build
 打包后把整个 `dist/` 文件夹分发给用户即可，表层只有：
 
 - `MoominPet.exe` —— 双击启动（带姆明图标）
-- `遇到问题看这里-说明与解决办法.html` —— 中英文使用说明与常见问题解决办法（双击用浏览器打开）
+- `Help.html` —— 中英文使用说明与常见问题解决办法（双击用浏览器打开）
 - `app/` —— Electron 运行时、程序文件和用户设置（`settings.json`）
 
 运行效果与 `npm start` 一致。`dist/` 不提交到 git，也不含你的个人设置，首次运行会按系统语言自动初始化。以后改完代码重新执行 `npm run build` 会覆盖 `dist/`。

@@ -43,6 +43,13 @@ function fallbackLanguage() {
   return (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
 }
 
+function fitWindow() {
+  document.body.style.height = 'auto';
+  const height = Math.ceil(document.body.getBoundingClientRect().height);
+  document.body.style.height = '';
+  if (window.petBridge.fitSettingsWindow) window.petBridge.fitSettingsWindow(height);
+}
+
 function applyLanguage(language) {
   const next = language === 'zh-CN' || language === 'en-US' ? language : fallbackLanguage();
   const table = STRINGS[next];
@@ -53,6 +60,7 @@ function applyLanguage(language) {
     if (table[key]) element.textContent = table[key];
   });
   languageSelect.value = next;
+  requestAnimationFrame(fitWindow);
 }
 
 function showScale(scale) {
